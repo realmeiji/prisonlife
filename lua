@@ -971,8 +971,13 @@ local function computeWindowSize()
 end
 
 local function loadUI()
-    -- Fix for missing icons: Force the correct asset IDs and disable insecure mode
     local repo = "https://raw.githubusercontent.com/majeskooooo/Obsidian/main/"
+    
+    -- Fix icon rendering: load the correct icon library before window creation
+    pcall(function()
+        loadstring(game:HttpGet("https://raw.githubusercontent.com/deividcomsono/Obsidian/main/addons/Icons.lua"))()
+    end)
+
     local ok, Lib = pcall(function()
         return loadstring(game:HttpGet(repo .. "Library.lua"))()
     end)
@@ -984,12 +989,6 @@ local function loadUI()
     getgenv().Library = Library
     pcall(function() loadstring(game:HttpGet(repo .. "addons/ThemeManager.lua"))() end)
     pcall(function() loadstring(game:HttpGet(repo .. "addons/SaveManager.lua"))() end)
-
-    -- Fix icon rendering: ensure Lucide/Feather icons load correctly
-    pcall(function()
-        Library.IconModule = "Lucide" -- or "Feather" if the repo uses it
-        Library.Icon = "spent" -- fallback
-    end)
 
     Library.Scheme.AccentColor = Color3.fromRGB(255, 182, 193)
     Library.Scheme.BackgroundColor = Color3.fromRGB(10, 13, 18)
@@ -1015,9 +1014,12 @@ local function loadUI()
         ToggleKeybind = Enum.KeyCode.RightShift,
     })
 
-    -- Force 10% corner radius on ALL ui elements
+    -- FIX: ClipsDescendants to stop bottom corners from poking out
     task.defer(function()
         pcall(function()
+            if Library.WindowContainer then
+                Library.WindowContainer.ClipsDescendants = true
+            end
             local sg = Library.ScreenGui
             if not sg then return end
             for _, d in ipairs(sg:GetDescendants()) do
@@ -1143,40 +1145,6 @@ local function loadUI()
             end)
         end
     end
-    local function addExclusiveList(group, prefix, items, getValue, setValue)
-        group:AddLabel("— scroll list (one at a time) —")
-        local ids = {}
-        local lock = false
-        for i, name in ipairs(items) do
-            local idx = prefix .. "_" .. i
-            ids[name] = idx
-            addToggle(group, idx, name, getValue() == name, function(v)
-                if lock then return end
-                if v then
-                    lock = true
-                    setValue(name)
-                    for otherName, otherIdx in pairs(ids) do
-                        if otherName ~= name then
-                            local t = Library.Toggles and Library.Toggles[otherIdx]
-                            if t and t.SetValue then
-                                pcall(function() t:SetValue(false) end)
-                            end
-                        end
-                    end
-                    lock = false
-                else
-                    if getValue() == name then
-                        lock = true
-                        local t = Library.Toggles and Library.Toggles[idx]
-                        if t and t.SetValue then
-                            pcall(function() t:SetValue(true) end)
-                        end
-                        lock = false
-                    end
-                end
-            end)
-        end
-    end
 
     local Tabs = {
         Info = Window:AddTab("Info", "info"),
@@ -1186,7 +1154,6 @@ local function loadUI()
         World = Window:AddTab("World", "globe"),
         Settings = Window:AddTab("Settings", "settings"),
     }
-    local Toggles = Library.Toggles
 
     -- INFO PAGE
     local scriptStartTime = tick()
