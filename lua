@@ -118,52 +118,20 @@ local SilentAimSettings = {
     ESP_NameColor = Color3.fromRGB(255, 255, 255),
     ESP_HPColor = Color3.fromRGB(80, 255, 100),
     ESP_TraceColor = Color3.fromRGB(255, 255, 255),
-    AutoshootEnabled = false, NoclipEnabled = false,
+    AutoshootEnabled = false,
     SpeedValue = 16, JumpPowerValue = 50,
-    InvisibleEnabled = false, KorbloxEnabled = false, HeadlessEnabled = false,
+    KorbloxEnabled = false, HeadlessEnabled = false,
     FastSwitchEnabled = false, FastSwitchDelay = 0.05,
     FastSwitchList = {"M9", "Revolver", "Remington 870", "MP5", "M4A1", "M700", "AK-47"},
     FastSwitchHotkey = Enum.KeyCode.H, NoclipPunchEnabled = false,
-    -- extra features
-    AutoReloadEnabled = false,
-    GunModEnabled = false,
-    FastFirerateEnabled = false,
-    FireRateValue = 0.01,
-    AutoFire = false,
-    HitboxExpanderEnabled = false,
-    HitboxTeamCheck = true,
-    HitboxSize = 5,
-    HitboxTransparency = 0.5,
-    HitboxShape = "Box",
-    KillEffectEnabled = false,
-    KillEffectColor = Color3.fromRGB(255, 182, 193),
-    KillEffectFadeDuration = 0.25,
-    KillLogsEnabled = false,
-    HitLogsEnabled = false,
-    CustomHitSoundEnabled = false,
-    CustomKillSoundEnabled = false,
-    HitSoundName = "Neverlose",
-    KillSoundName = "Vine Boom",
-    WeaponSoundPack = "None",
-    TracerESPEnabled = false,
-    TracerTargetOnly = false,
-    TracerThickness = 0.15,
-    TracerColor = Color3.fromRGB(255, 182, 193),
     RemoveFog = false,
     CustomSkybox = false,
     SkyboxName = "None",
     WorldGradient = false,
-    GetWeaponsList = {"M9", "AK-47", "M4A1", "Remington 870", "M700", "MP5", "Revolver"},
-    AutoGetWeapons = false,
-    SpinbotSpeed = 0,
-    AntiInvisibleEnabled = false,
-    InfiniteStamina = false,
-    InfiniteJumpEnabled = false,
-    CameraFOVEnabled = false,
-    CameraFOV = 70,
     -- blank hotkeys (user binds in UI); nil/None = unbound
     Hotkeys = {},
 }
+
 getgenv().SilentAimSettings = SilentAimSettings
 
 local Whitelist = {}
@@ -305,15 +273,12 @@ local ExpectedArguments = {
     Raycast = { ArgCountRequired = 3, Args = { "Instance", "Vector3", "Vector3", "RaycastParams" } },
 }
 
-local lastRollTime, lastRollResult = 0, false
 local function CalculateChance(Percentage)
-    local now = tick()
-    if now - lastRollTime < 0.15 then return lastRollResult end
-    lastRollTime = now
     Percentage = math.floor(Percentage)
+    if Percentage >= 100 then return true end
+    if Percentage <= 0 then return false end
     local chance = math.floor(Random.new().NextNumber(Random.new(), 0, 1) * 100) / 100
-    lastRollResult = chance <= Percentage / 100
-    return lastRollResult
+    return chance <= Percentage / 100
 end
 
 local function getPositionOnScreen(Vector)
@@ -332,6 +297,26 @@ local function ValidateArguments(Args, RayMethod)
 end
 
 local function getDirection(Origin, Position) return (Position - Origin).Unit * 1000 end
+
+-- Account for weapon/part size spread so redirected rays still land on the hitbox (precision-style)
+local function getSpreadDirection(Origin, HitPart)
+    if typeof(HitPart) ~= "Instance" or not HitPart.Parent then
+        return getDirection(Origin, HitPart and HitPart.Position or Origin)
+    end
+    local PartSize = HitPart.Size
+    local SpreadX = (math.random() - 0.5) * (PartSize.X + 2) * 0.2
+    local SpreadY = (math.random() - 0.5) * (PartSize.Y + 2) * 0.2
+    local SpreadZ = (math.random() - 0.5) * (PartSize.Z + 2) * 0.2
+    local TargetPosition = HitPart.Position + Vector3.new(SpreadX, SpreadY, SpreadZ)
+    local NewDirection = TargetPosition - Origin
+    local NewDistance = NewDirection.Magnitude
+    if NewDistance == 0 then
+        return getDirection(Origin, HitPart.Position)
+    end
+    local OriginalDistance = (HitPart.Position - Origin).Magnitude
+    if OriginalDistance == 0 then OriginalDistance = 1000 end
+    return NewDirection.Unit * math.max(OriginalDistance, NewDistance, 1000)
+end
 local function getCenter()
     local vp = Camera.ViewportSize
     return Vector2.new(vp.X / 2, vp.Y / 2)
@@ -404,8 +389,10 @@ end
 local currentTarget = nil
 local function getClosestPlayer()
     if not SilentAimSettings.TargetPart then return end
-    local Closest, DistanceToMouse
+    local Closest = nil
+    local shortest = math.huge
     local origin = getAimOrigin()
+    local fov = SilentAimSettings.FOVRadius or 2000
     for _, Player in next, GetPlayers(Players) do
         if Player == LocalPlayer then continue end
         if isWhitelisted(Player) then continue end
@@ -419,19 +406,20 @@ local function getClosestPlayer()
         local HumanoidRootPart = FindFirstChild(Character, "HumanoidRootPart")
         local Humanoid = FindFirstChild(Character, "Humanoid")
         if not HumanoidRootPart or not Humanoid or Humanoid.Health <= 0 then continue end
-        local ScreenPosition, OnScreen = getPositionOnScreen(HumanoidRootPart.Position)
+        local targetPartName = SilentAimSettings.TargetPart
+        local partInstance
+        if targetPartName == "Random" then
+            partInstance = Character[ValidTargetParts[math.random(1, #ValidTargetParts)]]
+        else
+            partInstance = FindFirstChild(Character, targetPartName) or HumanoidRootPart
+        end
+        if not partInstance then continue end
+        local ScreenPosition, OnScreen = getPositionOnScreen(partInstance.Position)
         if not OnScreen then continue end
         local Distance = (origin - ScreenPosition).Magnitude
-        if Distance <= (DistanceToMouse or SilentAimSettings.FOVRadius or 2000) then
-            local targetPartName = SilentAimSettings.TargetPart
-            local partInstance
-            if targetPartName == "Random" then
-                partInstance = Character[ValidTargetParts[math.random(1, #ValidTargetParts)]]
-            else
-                partInstance = Character[targetPartName]
-            end
+        if Distance <= fov and Distance < shortest then
             Closest = partInstance
-            DistanceToMouse = Distance
+            shortest = Distance
         end
     end
     return Closest
@@ -646,31 +634,6 @@ pcall(function()
     end
 end)
 
-local noclipActive = false
-local noclipConn = nil
-local function noclipStep()
-    if not noclipActive then return end
-    local char = LocalPlayer.Character
-    if not char then return end
-    for _, part in ipairs(char:GetDescendants()) do
-        if part:IsA("BasePart") and part.CanCollide then part.CanCollide = false end
-    end
-end
-local function stopNoclip()
-    noclipActive = false
-    if noclipConn then noclipConn:Disconnect() noclipConn = nil end
-    local char = LocalPlayer.Character
-    if char then
-        local hrp = char:FindFirstChild("HumanoidRootPart")
-        if hrp then hrp.CanCollide = false end
-    end
-end
-local function startNoclip()
-    if noclipActive then return end
-    noclipActive = true
-    noclipConn = RunService.Stepped:Connect(noclipStep)
-end
-
 local noclipPunchActive = false
 local noclipPunchConn = nil
 local function stopNoclipPunch()
@@ -702,95 +665,6 @@ local function applyJumpPower(v)
     local hum = char and char:FindFirstChildOfClass("Humanoid")
     if hum then hum.UseJumpPower = true hum.JumpPower = v end
 end
-
-local InvisibleRealCFrame = nil
-local InvisibleAnimationTrack = nil
-local InvisibleRenderKey = "SpentHubInvisibleRender"
-local InvisibleOriginalTransparency = {}
-local InvisibleOriginalCanCollide = {}
-
-local function loadInvisibleAnimation(character)
-    local humanoid = character:FindFirstChildOfClass("Humanoid")
-    if not humanoid then return nil end
-    local animator = humanoid:FindFirstChildOfClass("Animator")
-    if not animator then return nil end
-    local isR15 = humanoid.RigType == Enum.HumanoidRigType.R15
-    local animation = Instance.new("Animation")
-    animation.AnimationId = isR15 and "rbxassetid://18665825805" or "rbxassetid://215384594"
-    local track = animator:LoadAnimation(animation)
-    track.Priority = Enum.AnimationPriority.Action4
-    track:Play(0, 0.001, 0)
-    animation:Destroy()
-    task.delay(0, function() track.TimePosition = isR15 and 1.95 or 0.4 end)
-    return track
-end
-
-local function stopInvisible()
-    pcall(function() RunService:UnbindFromRenderStep(InvisibleRenderKey) end)
-    if InvisibleAnimationTrack then InvisibleAnimationTrack:Stop() InvisibleAnimationTrack:Destroy() InvisibleAnimationTrack = nil end
-    local character = LocalPlayer.Character
-    local rootPart = character and character:FindFirstChild("HumanoidRootPart")
-    if rootPart and InvisibleRealCFrame then
-        rootPart.CFrame = InvisibleRealCFrame
-        local currentVelocity = rootPart.AssemblyLinearVelocity
-        rootPart.AssemblyLinearVelocity = Vector3.new(currentVelocity.X, 0, currentVelocity.Z)
-    end
-    InvisibleRealCFrame = nil
-    if character then
-        for _, part in ipairs(character:GetDescendants()) do
-            if part:IsA("BasePart") and part ~= rootPart then
-                if InvisibleOriginalTransparency[part] ~= nil then part.Transparency = InvisibleOriginalTransparency[part] end
-                if InvisibleOriginalCanCollide[part] ~= nil then part.CanCollide = InvisibleOriginalCanCollide[part] end
-            end
-        end
-        if rootPart then rootPart.Transparency = 0 end
-    end
-    table.clear(InvisibleOriginalTransparency)
-    table.clear(InvisibleOriginalCanCollide)
-end
-
-local function startInvisible()
-    local character = LocalPlayer.Character
-    if not character then return end
-    local humanoid = character:FindFirstChildOfClass("Humanoid")
-    local rootPart = character:FindFirstChild("HumanoidRootPart")
-    if not humanoid or not rootPart then return end
-    InvisibleAnimationTrack = loadInvisibleAnimation(character)
-    InvisibleRealCFrame = nil
-    table.clear(InvisibleOriginalTransparency)
-    table.clear(InvisibleOriginalCanCollide)
-    for _, part in ipairs(character:GetDescendants()) do
-        if part:IsA("BasePart") and part ~= rootPart then
-            InvisibleOriginalTransparency[part] = part.Transparency
-            InvisibleOriginalCanCollide[part] = part.CanCollide
-            part.Transparency = 0.5
-            part.CanCollide = false
-        end
-    end
-    rootPart.Transparency = 1
-    pcall(function() RunService:UnbindFromRenderStep(InvisibleRenderKey) end)
-    RunService:BindToRenderStep(InvisibleRenderKey, Enum.RenderPriority.Camera.Value - 1, function()
-        if SilentAimSettings.InvisibleEnabled and InvisibleRealCFrame and rootPart.Parent then
-            rootPart.CFrame = InvisibleRealCFrame
-            if InvisibleAnimationTrack then InvisibleAnimationTrack:AdjustWeight(0.001) end
-        end
-    end)
-end
-
-RunService.Heartbeat:Connect(function()
-    if not SilentAimSettings.InvisibleEnabled then return end
-    local character = LocalPlayer.Character
-    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-    local rootPart = character and character:FindFirstChild("HumanoidRootPart")
-    if not humanoid or not rootPart then return end
-    local isR15 = humanoid.RigType == Enum.HumanoidRigType.R15
-    local dropOffset = humanoid.HipHeight + (rootPart.Size.Y / 2) - 1
-    InvisibleRealCFrame = rootPart.CFrame
-    rootPart.CFrame = (rootPart.CFrame - Vector3.new(0, dropOffset, 0)) * CFrame.Angles(math.rad(isR15 and 180 or 90), 0, 0)
-    local currentVelocity = rootPart.AssemblyLinearVelocity
-    rootPart.AssemblyLinearVelocity = Vector3.new(currentVelocity.X, 0, currentVelocity.Z)
-    if InvisibleAnimationTrack then InvisibleAnimationTrack:AdjustWeight(100) end
-end)
 
 local KorbloxMeshId = "rbxassetid://101851696"
 local KorbloxTextureId = "rbxassetid://101851254"
@@ -828,8 +702,6 @@ end
 
 LocalPlayer.CharacterAdded:Connect(function(char)
     task.wait(1)
-    if SilentAimSettings.NoclipEnabled then startNoclip() end
-    if SilentAimSettings.InvisibleEnabled then startInvisible() end
     if SilentAimSettings.HeadlessEnabled then applyHeadless(char) end
     if SilentAimSettings.KorbloxEnabled then applyKorblox(char) end
     task.wait(0.1)
@@ -853,288 +725,103 @@ end
 -- ===================== SPENT HUB EXTRA FEATURES =====================
 local Lighting = game:GetService("Lighting")
 local Debris = game:GetService("Debris")
-local StarterGui = game:GetService("StarterGui")
 
--- Infinite jump
-UserInputService.JumpRequest:Connect(function()
-    if not SilentAimSettings.InfiniteJumpEnabled then return end
-    local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
-    if hum then hum:ChangeState(Enum.HumanoidStateType.Jumping) end
-end)
+-- ===================== SHUFFLE RELOAD =====================
+-- Equip every gun in backpack/character and fire reload immediately so reload SFX play.
+-- PreserveSounds: clone + parent shoot/reload sounds under Camera so they are not killed on unequip.
+local SHUFFLE_GUN_NAMES = {"M9", "AK-47", "M4A1", "Remington 870", "M700", "MP5", "Revolver", "FAL", "Taser"}
+local shuffleReloadBusy = false
 
--- Camera FOV + spinbot + anti-sit style loops
-RunService.RenderStepped:Connect(function()
-    if SilentAimSettings.CameraFOVEnabled and Camera then
-        Camera.FieldOfView = SilentAimSettings.CameraFOV or 70
-    end
-    local spd = tonumber(SilentAimSettings.SpinbotSpeed) or 0
-    if spd > 0 then
-        local hrp = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
-        if hrp then hrp.CFrame = hrp.CFrame * CFrame.Angles(0, math.rad(spd), 0) end
-    end
-end)
-
--- Infinite stamina
-task.spawn(function()
-    while task.wait(0.5) do
-        if not SilentAimSettings.InfiniteStamina then continue end
-        pcall(function()
-            local char = LocalPlayer.Character
-            if not char then return end
-            for _, v in ipairs(char:GetDescendants()) do
-                if v:IsA("LocalScript") and (v.Name:lower():find("jump") or v.Name:lower():find("stamina")) then
-                    v.Disabled = true
-                end
-            end
-        end)
-    end
-end)
-
--- Anti-invisible
-local AntiInvisibleThreads, AntiInvisibleWhitelist = {}, {
-    ["rbxassetid://507766388"] = true, ["rbxassetid://507766666"] = true,
-    ["rbxassetid://507770239"] = true, ["rbxassetid://507770453"] = true,
-    ["rbxassetid://507771019"] = true, ["rbxassetid://507771955"] = true,
-    ["rbxassetid://507776043"] = true, ["rbxassetid://507776720"] = true,
-    ["rbxassetid://507777268"] = true, ["rbxassetid://507777451"] = true,
-}
-pcall(function()
-    for _, a in ipairs(ReplicatedStorage:GetDescendants()) do
-        if a:IsA("Animation") then AntiInvisibleWhitelist[a.AnimationId] = true end
-    end
-end)
-local function watchAnim(track)
-    local id = track.Animation and track.Animation.AnimationId
-    if not id or AntiInvisibleWhitelist[id] then return end
-    if AntiInvisibleThreads[track] then task.cancel(AntiInvisibleThreads[track]) end
-    AntiInvisibleThreads[track] = task.spawn(function()
-        repeat track:AdjustWeight(0, 0) task.wait()
-        until not (track.IsPlaying and SilentAimSettings.AntiInvisibleEnabled)
-        AntiInvisibleThreads[track] = nil
-    end)
-end
-local function hookCharAnims(character)
-    local hum = character:WaitForChild("Humanoid", 5)
-    if not hum then return end
-    local anim = hum:FindFirstChildOfClass("Animator") or hum:WaitForChild("Animator", 5)
-    if not anim then return end
-    anim.AnimationPlayed:Connect(function(track)
-        if SilentAimSettings.AntiInvisibleEnabled then watchAnim(track) end
-    end)
-end
-local function hookPlrAnims(plr)
-    if plr == LocalPlayer then return end
-    if plr.Character then task.spawn(hookCharAnims, plr.Character) end
-    plr.CharacterAdded:Connect(function(c) task.spawn(hookCharAnims, c) end)
-end
-for _, p in ipairs(Players:GetPlayers()) do hookPlrAnims(p) end
-Players.PlayerAdded:Connect(hookPlrAnims)
-
--- Hitbox
-local hitboxModified = {}
-local function resetHitbox(hrp)
-    if not hrp or not hrp.Parent then return end
-    hrp.Size = Vector3.new(2, 2, 1)
-    hrp.Transparency = 1
-    hrp.CanCollide = false
-    hrp.Material = Enum.Material.Plastic
-    hrp.Shape = Enum.PartType.Block
-end
-local function applyHitbox(plr)
-    if plr == LocalPlayer then return end
-    local char = plr.Character
-    local hrp = char and char:FindFirstChild("HumanoidRootPart")
-    if not hrp then return end
-    local hum = char:FindFirstChildOfClass("Humanoid")
-    if hum and (hum.Sit or hum.SeatPart) then
-        if hitboxModified[hrp] then resetHitbox(hrp); hitboxModified[hrp] = nil end
-        return
-    end
-    if SilentAimSettings.HitboxTeamCheck and LocalPlayer.Team and plr.Team == LocalPlayer.Team then
-        if hitboxModified[hrp] then resetHitbox(hrp); hitboxModified[hrp] = nil end
-        return
-    end
-    local size = SilentAimSettings.HitboxSize or 5
-    hrp.Size = Vector3.new(size, size, size)
-    hrp.Transparency = SilentAimSettings.HitboxTransparency or 0.5
-    hrp.CanCollide = false
-    hrp.Material = Enum.Material.ForceField
-    hrp.Shape = (SilentAimSettings.HitboxShape == "Ball") and Enum.PartType.Ball or Enum.PartType.Block
-    hitboxModified[hrp] = true
-end
-RunService.Heartbeat:Connect(function()
-    if not SilentAimSettings.HitboxExpanderEnabled then
-        for hrp in pairs(hitboxModified) do resetHitbox(hrp) end
-        table.clear(hitboxModified)
-        return
-    end
-    for _, plr in ipairs(Players:GetPlayers()) do
-        if plr ~= LocalPlayer and plr.Character then applyHitbox(plr) end
-    end
-end)
-
--- Tracer beams
-local tracerBeams = {}
-local function removeTracerBeam(plr)
-    local d = tracerBeams[plr]
-    if not d then return end
-    pcall(function() if d.Beam then d.Beam:Destroy() end end)
-    pcall(function() if d.Start then d.Start:Destroy() end end)
-    pcall(function() if d.End then d.End:Destroy() end end)
-    tracerBeams[plr] = nil
-end
-local function updateTracerBeam(plr)
-    local char = plr.Character
-    local localHRP = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
-    local targetHRP = char and char:FindFirstChild("HumanoidRootPart")
-    if not char or not localHRP or not targetHRP then removeTracerBeam(plr) return end
-    local data = tracerBeams[plr]
-    if not data then
-        local a0 = Instance.new("Attachment"); a0.Parent = localHRP
-        local a1 = Instance.new("Attachment"); a1.Parent = targetHRP
-        local beam = Instance.new("Beam")
-        beam.Attachment0 = a0; beam.Attachment1 = a1
-        beam.FaceCamera = true; beam.Parent = targetHRP
-        data = { Beam = beam, Start = a0, End = a1 }
-        tracerBeams[plr] = data
-    end
-    local color = SilentAimSettings.TracerColor or Color3.fromRGB(255, 182, 193)
-    if currentTarget and currentTarget.Parent == char then color = TARGET_LOCK_COLOR
-    elseif plr.Team and plr.Team.TeamColor then color = plr.Team.TeamColor.Color end
-    data.Beam.Color = ColorSequence.new(color)
-    data.Beam.Width0 = SilentAimSettings.TracerThickness or 0.15
-    data.Beam.Width1 = SilentAimSettings.TracerThickness or 0.15
-    data.Beam.Enabled = true
-end
-RunService.Heartbeat:Connect(function()
-    if not (SilentAimSettings.ESP_Enabled and SilentAimSettings.TracerESPEnabled) then
-        for plr in pairs(tracerBeams) do removeTracerBeam(plr) end
-        return
-    end
-    if SilentAimSettings.TracerTargetOnly then
-        local tp = currentTarget and currentTarget.Parent and Players:GetPlayerFromCharacter(currentTarget.Parent)
-        for _, plr in ipairs(Players:GetPlayers()) do
-            if plr ~= LocalPlayer then
-                if plr == tp then updateTracerBeam(plr) else removeTracerBeam(plr) end
-            end
-        end
-        return
-    end
-    for _, plr in ipairs(Players:GetPlayers()) do
-        if plr ~= LocalPlayer then
-            local hum = plr.Character and plr.Character:FindFirstChildOfClass("Humanoid")
-            if hum and hum.Health > 0 then updateTracerBeam(plr) else removeTracerBeam(plr) end
-        end
-    end
-end)
-
--- Gun mod / firerate / auto fire
-local ToolPropertiesFolder = nil
-pcall(function()
-    ToolPropertiesFolder = ReplicatedStorage:WaitForChild("SharedModules", 5):WaitForChild("ToolProperties", 5)
-end)
-local gunModNames = {"AK-47", "Remington 870", "M9", "M700", "M4A1", "FAL", "MP5", "Revolver"}
-local function applyGunMod(tool)
-    if not tool or not tool:IsA("Tool") or not table.find(gunModNames, tool.Name) then return end
-    if not SilentAimSettings.GunModEnabled then return end
-    tool:SetAttribute("AutoFire", SilentAimSettings.AutoFire == true)
-    if SilentAimSettings.FastFirerateEnabled then
-        local rate = SilentAimSettings.FireRateValue or 0.01
-        tool:SetAttribute("FireRate", rate)
-        if ToolPropertiesFolder then
+local function preserveToolSounds(tool)
+    if not tool then return end
+    local handle = tool:FindFirstChild("Handle")
+    if not handle then return end
+    for _, child in ipairs(handle:GetChildren()) do
+        if child:IsA("Sound") then
             pcall(function()
-                local mod = ToolPropertiesFolder:FindFirstChild(tool.Name)
-                if mod then
-                    local props = require(mod)
-                    props.FireRate = rate
-                    props.AutoFire = SilentAimSettings.AutoFire == true
+                local clone = child:Clone()
+                clone.Parent = Camera
+                clone.Playing = child.Playing
+                if not clone.Playing then
+                    -- leave idle; game may Play the original; keep clone alive briefly
                 end
+                task.delay(4, function()
+                    pcall(function() clone:Destroy() end)
+                end)
             end)
         end
     end
 end
-local function applyGunModToAllTools()
-    local char = LocalPlayer.Character
-    if char then for _, t in ipairs(char:GetChildren()) do if t:IsA("Tool") then applyGunMod(t) end end end
-    local bp = LocalPlayer:FindFirstChild("Backpack")
-    if bp then for _, t in ipairs(bp:GetChildren()) do if t:IsA("Tool") then applyGunMod(t) end end end
-end
-local function hookGunContainer(container)
-    if not container then return end
-    container.ChildAdded:Connect(function(c) if c:IsA("Tool") then task.defer(applyGunMod, c) end end)
-end
-hookGunContainer(LocalPlayer:FindFirstChild("Backpack"))
-if LocalPlayer.Character then hookGunContainer(LocalPlayer.Character) end
-LocalPlayer.CharacterAdded:Connect(function(char)
-    hookGunContainer(char)
-    task.defer(applyGunModToAllTools)
-end)
 
--- Auto reload
-RunService.Heartbeat:Connect(function()
-    if not SilentAimSettings.AutoReloadEnabled then return end
-    local char = LocalPlayer.Character
-    if not char then return end
-    for _, tool in ipairs(char:GetChildren()) do
-        if tool:IsA("Tool") and table.find(gunModNames, tool.Name) then
-            local ammo = tool:GetAttribute("CurrentAmmo") or tool:GetAttribute("Local_CurrentAmmo")
-            if typeof(ammo) == "number" and ammo <= 0 then pcall(function() tool:Activate() end) end
+local function triggerWeaponReload(tool)
+    if not tool then return end
+    pcall(function()
+        preserveToolSounds(tool)
+        -- activate tool to request reload when empty / trigger reload path
+        tool:Activate()
+    end)
+    pcall(function()
+        local FuncReload = nil
+        local gunRemotes = ReplicatedStorage:FindFirstChild("GunRemotes")
+        if gunRemotes then
+            FuncReload = gunRemotes:FindFirstChild("FuncReload")
         end
-    end
-end)
-
--- Get weapons
-local gettingWeapon = false
-local function getWeapon(ToolName)
-    if gettingWeapon then return end
-    gettingWeapon = true
-    local Char = LocalPlayer.Character
-    local Root = Char and Char:FindFirstChild("HumanoidRootPart")
-    if not (Char and Root) then gettingWeapon = false return end
-    if LocalPlayer.Backpack:FindFirstChild(ToolName) or Char:FindFirstChild(ToolName) then
-        gettingWeapon = false return
-    end
-    local Giver
-    for _, v in ipairs(workspace:GetDescendants()) do
-        if v.Name == "TouchGiver" and v:GetAttribute("ToolName") == ToolName then
-            Giver = v:FindFirstChildWhichIsA("BasePart"); break
-        end
-    end
-    if not Giver then gettingWeapon = false; notify("No giver: " .. tostring(ToolName)); return end
-    local orig = Giver.CFrame
-    local under = orig - Vector3.new(0, 15.5, 0)
-    Giver.CanTouch = true
-    Giver.CFrame = under
-    Root.Anchored = true
-    Char:PivotTo(under + Vector3.new(0, 5, 0))
-    task.wait(0.25)
-    pcall(function() firetouchinterest(Giver, Root, 0) end)
-    task.wait(0.3)
-    pcall(function() firetouchinterest(Giver, Root, 1) end)
-    if Giver.Parent then Giver.CFrame = orig end
-    local got, t = false, 0
-    while t < 4 do
-        if LocalPlayer.Backpack:FindFirstChild(ToolName) or (LocalPlayer.Character and LocalPlayer.Character:FindFirstChild(ToolName)) then
-            got = true; break
-        end
-        task.wait(0.1); t = t + 0.1
-    end
-    Root.Anchored = false
-    gettingWeapon = false
-    notify(got and ("Got " .. ToolName) or ("Failed " .. ToolName))
-end
-getgenv().GetWeapons = function()
-    task.spawn(function()
-        for _, name in ipairs(SilentAimSettings.GetWeaponsList or {}) do
-            getWeapon(name); task.wait(0.35)
+        if FuncReload then
+            FuncReload:InvokeServer()
         end
     end)
+    -- force empty so reload path runs on some PL builds
+    pcall(function()
+        if tool:GetAttribute("Local_CurrentAmmo") ~= nil then
+            tool:SetAttribute("Local_CurrentAmmo", 0)
+        end
+        if tool:GetAttribute("CurrentAmmo") ~= nil then
+            tool:SetAttribute("CurrentAmmo", 0)
+        end
+        tool:Activate()
+    end)
 end
-task.spawn(function()
-    while task.wait(8) do
-        if SilentAimSettings.AutoGetWeapons then pcall(getgenv().GetWeapons) end
-    end
-end)
+
+getgenv().ShuffleReload = function()
+    if shuffleReloadBusy then return end
+    shuffleReloadBusy = true
+    task.spawn(function()
+        local char = LocalPlayer.Character
+        local humanoid = char and char:FindFirstChildOfClass("Humanoid")
+        local backpack = LocalPlayer:FindFirstChildOfClass("Backpack")
+        if not humanoid or not backpack then
+            shuffleReloadBusy = false
+            return
+        end
+        local names = {}
+        local seen = {}
+        for _, container in ipairs({ backpack, char }) do
+            if container then
+                for _, tool in ipairs(container:GetChildren()) do
+                    if tool:IsA("Tool") and table.find(SHUFFLE_GUN_NAMES, tool.Name) and not seen[tool.Name] then
+                        seen[tool.Name] = true
+                        table.insert(names, tool.Name)
+                    end
+                end
+            end
+        end
+        for _, weaponName in ipairs(names) do
+            local tool = backpack:FindFirstChild(weaponName) or (char and char:FindFirstChild(weaponName))
+            if tool and tool:IsA("Tool") then
+                pcall(function() humanoid:EquipTool(tool) end)
+                -- reload as soon as equipped
+                task.wait(0.0001) -- 0.1 ms requested
+                triggerWeaponReload(tool)
+                preserveToolSounds(tool)
+                task.wait(0.0001)
+            end
+        end
+        shuffleReloadBusy = false
+        notify("Shuffle Reload done")
+    end)
+end
+
+local StarterGui = game:GetService("StarterGui")
 
 -- Simple teleports (Prison Life common)
 local function tpTo(cf)
@@ -1148,98 +835,6 @@ getgenv().SpentTeleports = {
     Gate = function() tpTo(CFrame.new(763, 99, 2472)) end,
     Armory = function() tpTo(CFrame.new(835, 99, 2313)) end,
 }
-
--- Kill effect / logs / sounds
-local KillEffectGui = Instance.new("ScreenGui")
-KillEffectGui.Name = "SpentKillFX"
-KillEffectGui.ResetOnSpawn = false
-KillEffectGui.IgnoreGuiInset = true
-KillEffectGui.DisplayOrder = 999
-KillEffectGui.Parent = LocalPlayer:WaitForChild("PlayerGui")
-local KillEffectFrame = Instance.new("Frame")
-KillEffectFrame.Size = UDim2.fromScale(1, 1)
-KillEffectFrame.BackgroundTransparency = 1
-KillEffectFrame.BorderSizePixel = 0
-KillEffectFrame.Parent = KillEffectGui
-local killFxPlaying = false
-local function playKillEffect()
-    if not SilentAimSettings.KillEffectEnabled or killFxPlaying then return end
-    killFxPlaying = true
-    KillEffectFrame.BackgroundColor3 = SilentAimSettings.KillEffectColor or Color3.fromRGB(255, 182, 193)
-    local d = SilentAimSettings.KillEffectFadeDuration or 0.25
-    local a = TweenService:Create(KillEffectFrame, TweenInfo.new(d/2), { BackgroundTransparency = 0.45 })
-    local b = TweenService:Create(KillEffectFrame, TweenInfo.new(d/2), { BackgroundTransparency = 1 })
-    a:Play(); a.Completed:Wait(); b:Play(); b.Completed:Wait()
-    killFxPlaying = false
-end
-local HitSounds = {
-    ["TF2 Hit"] = 137392628136734, ["Neverlose"] = 82938206376993, ["Minecraft Hit 1"] = 135478009117226,
-    ["MLG Hit"] = 109817519733426, ["Rust"] = 1255040462, ["Skeet"] = 5633695679, ["Fatality"] = 6534947869,
-}
-local KillSounds = {
-    ["Fahhh"] = 93458245768554, ["Vine Boom"] = 140367458608473, ["CoD Kaboom"] = 7358219350,
-    ["Laugh"] = 87825295777427, ["iPhone Ding"] = 120612883125769, ["Creepy Bell"] = 98025615996882,
-}
-local function playSoundId(id)
-    if not id then return end
-    local s = Instance.new("Sound")
-    s.SoundId = "rbxassetid://" .. tostring(id)
-    s.Volume = 1
-    s.Parent = workspace.CurrentCamera
-    s:Play()
-    Debris:AddItem(s, 5)
-end
-local function playHitSound()
-    if SilentAimSettings.CustomHitSoundEnabled then
-        playSoundId(HitSounds[SilentAimSettings.HitSoundName])
-    end
-end
-local function playKillSound()
-    if SilentAimSettings.CustomKillSoundEnabled then
-        playSoundId(KillSounds[SilentAimSettings.KillSoundName])
-    end
-end
-local KillFeedFolder = ReplicatedStorage:FindFirstChild("Killfeed") or ReplicatedStorage:WaitForChild("Killfeed", 5)
-if KillFeedFolder then
-    KillFeedFolder.ChildAdded:Connect(function(entry)
-        if not entry:IsA("IntValue") then return end
-        local kd, ku, vd, w = entry.Name:match("^(.-)%s*%(@(.-)%)%s*killed%s+(.-)%s+with%s+(.+)$")
-        if not kd then return end
-        if SilentAimSettings.KillLogsEnabled then
-            notify(kd .. " killed " .. tostring(vd) .. " with " .. tostring(w))
-        end
-        if ku == LocalPlayer.Name then
-            task.spawn(playKillEffect)
-            playKillSound()
-        end
-    end)
-end
-
--- Weapon sound packs
-local SoundPacks = {
-    ["Silenced Shot"] = 9341262362, ["Bubble Shot"] = 109244508089412,
-    ["Laser Shot"] = 109075387966089, ["Dart Gun"] = 5924183835, ["Neverlose"] = 82938206376993,
-}
-local function applySoundPackToTool(tool)
-    if not tool or not tool:IsA("Tool") or not table.find(gunModNames, tool.Name) then return end
-    local pack = SilentAimSettings.WeaponSoundPack
-    if not pack or pack == "None" then return end
-    local id = SoundPacks[pack]
-    if not id then return end
-    local h = tool:FindFirstChild("Handle")
-    local ss = h and h:FindFirstChild("ShootSound")
-    if ss then ss.SoundId = "rbxassetid://" .. id end
-end
-local function applySoundPackToAll()
-    local char = LocalPlayer.Character
-    if char then for _, t in ipairs(char:GetChildren()) do applySoundPackToTool(t) end end
-    local bp = LocalPlayer:FindFirstChild("Backpack")
-    if bp then for _, t in ipairs(bp:GetChildren()) do applySoundPackToTool(t) end end
-end
-LocalPlayer.CharacterAdded:Connect(function(char)
-    char.ChildAdded:Connect(function(c) if c:IsA("Tool") then task.defer(applySoundPackToTool, c) end end)
-    task.defer(applySoundPackToAll)
-end)
 
 -- Skybox / fog / gradient
 local Skyboxes = {
@@ -1402,8 +997,6 @@ local function loadUI()
         pcall(function() if Theme then Theme.ACCENT = c end end)
         pcall(function() if mouse_box then mouse_box.Color = c end end)
         SilentAimSettings.ESP_HighlightColor = c
-        SilentAimSettings.TracerColor = c
-        SilentAimSettings.KillEffectColor = c
         pcall(function()
             if Library.UpdateColorsUsingRegistry then Library:UpdateColorsUsingRegistry() end
         end)
@@ -2029,40 +1622,31 @@ local function loadUI()
     end
     addMultiList(fs, "FS_Gun", { "M9", "Revolver", "Remington 870", "MP5", "M4A1", "M700", "AK-47" }, SilentAimSettings.FastSwitchList)
 
-    local gun = Tabs.Main:AddRightGroupbox("Gun Mods")
-    addToggle(gun, "GM_On", "Gun Mod", SilentAimSettings.GunModEnabled, function(v)
-        SilentAimSettings.GunModEnabled = v; applyGunModToAllTools()
+    -- Shuffle Reload (hotkey only, no toggle) sits under Fast Switch
+    local shuffleBox = Tabs.Main:AddRightGroupbox("Shuffle Reload")
+    shuffleBox:AddLabel("Press bound key to equip+reload every gun")
+    SilentAimSettings.Hotkeys["ShuffleReload"] = SilentAimSettings.Hotkeys["ShuffleReload"] or "None"
+    if shuffleBox.AddKeyPicker then
+        shuffleBox:AddKeyPicker("ShuffleReload_HK", {
+            Text = "Key",
+            Default = "None",
+            Mode = "Toggle",
+            SyncToggleState = false,
+            ChangedCallback = function(key)
+                local name = typeof(key) == "EnumItem" and key.Name or tostring(key or "None")
+                if name == "" or name == "nil" then name = "None" end
+                SilentAimSettings.Hotkeys["ShuffleReload"] = name
+            end,
+        })
+    end
+    registerHotkeyAction("ShuffleReload", function()
+        if getgenv().ShuffleReload then
+            getgenv().ShuffleReload()
+        end
     end)
-    addToggle(gun, "GM_AF", "Auto Fire", SilentAimSettings.AutoFire, function(v)
-        SilentAimSettings.AutoFire = v; applyGunModToAllTools()
-    end)
-    addToggle(gun, "GM_FF", "Fast Firerate", SilentAimSettings.FastFirerateEnabled, function(v)
-        SilentAimSettings.FastFirerateEnabled = v; applyGunModToAllTools()
-    end)
-    gun:AddSlider("GM_Rate", {
-        Text = "Firerate x1000",
-        Default = math.floor((SilentAimSettings.FireRateValue or 0.01) * 1000),
-        Min = 1, Max = 100, Rounding = 0,
-        Callback = function(v) SilentAimSettings.FireRateValue = v / 1000; applyGunModToAllTools() end,
-    })
-    addToggle(gun, "GM_AR", "Auto Reload", SilentAimSettings.AutoReloadEnabled, function(v)
-        SilentAimSettings.AutoReloadEnabled = v
-    end)
-    gun:AddLabel("Weapon Sound Pack")
-    addExclusiveList(gun, "GM_Pack", { "None", "Silenced Shot", "Bubble Shot", "Laser Shot", "Dart Gun", "Neverlose" },
-        function() return SilentAimSettings.WeaponSoundPack or "None" end,
-        function(v) SilentAimSettings.WeaponSoundPack = v; applySoundPackToAll() end)
 
     -- PLAYER
     local pl = Tabs.Player:AddLeftGroupbox("Character")
-    addToggleHK(pl, "PL_Noclip", "Noclip", SilentAimSettings.NoclipEnabled, function(v)
-        SilentAimSettings.NoclipEnabled = v
-        if v then startNoclip() else stopNoclip() end
-    end, "Noclip")
-    addToggleHK(pl, "PL_Invis", "Invisible", SilentAimSettings.InvisibleEnabled, function(v)
-        SilentAimSettings.InvisibleEnabled = v
-        if v then startInvisible() else stopInvisible() end
-    end, "Invisible")
     addToggle(pl, "PL_Kor", "Korblox", SilentAimSettings.KorbloxEnabled, function(v)
         SilentAimSettings.KorbloxEnabled = v
         local c = LocalPlayer.Character
@@ -2073,59 +1657,9 @@ local function loadUI()
         local c = LocalPlayer.Character
         if v and c then applyHeadless(c) end
     end)
-    addToggle(pl, "PL_Jump", "Infinite Jump", SilentAimSettings.InfiniteJumpEnabled, function(v)
-        SilentAimSettings.InfiniteJumpEnabled = v
-    end)
-    addToggle(pl, "PL_Stam", "Infinite Stamina", SilentAimSettings.InfiniteStamina, function(v)
-        SilentAimSettings.InfiniteStamina = v
-    end)
-    addToggle(pl, "PL_AntiInv", "Anti-Invisible", SilentAimSettings.AntiInvisibleEnabled, function(v)
-        SilentAimSettings.AntiInvisibleEnabled = v
-    end)
-    addToggle(pl, "PL_Cam", "Custom Camera FOV", SilentAimSettings.CameraFOVEnabled, function(v)
-        SilentAimSettings.CameraFOVEnabled = v
-    end)
-    pl:AddSlider("PL_CamV", {
-        Text = "Camera FOV", Default = 70, Min = 50, Max = 120, Rounding = 0,
-        Callback = function(v) SilentAimSettings.CameraFOV = v end,
-    })
-    pl:AddSlider("PL_Spin", {
-        Text = "Spinbot Speed", Default = 0, Min = 0, Max = 50, Rounding = 0,
-        Callback = function(v) SilentAimSettings.SpinbotSpeed = v end,
-    })
+    pl:AddLabel("Noclip Punch — F (PC only)")
 
-    local hb = Tabs.Player:AddRightGroupbox("Hitbox")
-    addToggle(hb, "HB_On", "Hitbox Expander", SilentAimSettings.HitboxExpanderEnabled, function(v)
-        SilentAimSettings.HitboxExpanderEnabled = v
-    end)
-    addToggle(hb, "HB_Team", "Hitbox Team Check", SilentAimSettings.HitboxTeamCheck, function(v)
-        SilentAimSettings.HitboxTeamCheck = v
-    end)
-    hb:AddSlider("HB_Size", {
-        Text = "Hitbox Size", Default = 5, Min = 1, Max = 25, Rounding = 1,
-        Callback = function(v) SilentAimSettings.HitboxSize = v end,
-    })
-    hb:AddSlider("HB_Tr", {
-        Text = "Transparency x100", Default = 50, Min = 0, Max = 100, Rounding = 0,
-        Callback = function(v) SilentAimSettings.HitboxTransparency = v / 100 end,
-    })
-    hb:AddDropdown("HB_Sh", {
-        Text = "Shape",
-        Values = { "Box", "Ball" },
-        Default = SilentAimSettings.HitboxShape or "Box",
-        Callback = function(v) if typeof(v) == "string" then SilentAimSettings.HitboxShape = v end end,
-    })
-
-    local we = Tabs.Player:AddLeftGroupbox("Weapons / TP")
-    we:AddLabel("Weapons to Get")
-    if typeof(SilentAimSettings.GetWeaponsList) ~= "table" then
-        SilentAimSettings.GetWeaponsList = { "M9", "AK-47", "M4A1", "Remington 870", "M700", "MP5", "Revolver" }
-    end
-    addMultiList(we, "GetW", { "M9", "Revolver", "AK-47", "M4A1", "MP5", "Remington 870", "M700", "FAL", "Taser" }, SilentAimSettings.GetWeaponsList)
-    we:AddButton({ Text = "Get Weapons", Func = function() if getgenv().GetWeapons then getgenv().GetWeapons() end end })
-    addToggle(we, "AutoGet", "Auto Get Weapons", SilentAimSettings.AutoGetWeapons, function(v)
-        SilentAimSettings.AutoGetWeapons = v
-    end)
+    local we = Tabs.Player:AddRightGroupbox("Teleports")
     we:AddButton({ Text = "TP Criminal Base", Func = function() getgenv().SpentTeleports.CriminalBase() end })
     we:AddButton({ Text = "TP Yard", Func = function() getgenv().SpentTeleports.Yard() end })
     we:AddButton({ Text = "TP Cafeteria", Func = function() getgenv().SpentTeleports.Cafeteria() end })
@@ -2145,27 +1679,6 @@ local function loadUI()
         Callback = function(v) SilentAimSettings.ESP_MaxDistance = v end,
     })
 
-    local tr = Tabs.Visuals:AddRightGroupbox("Tracers / FX")
-    addToggle(tr, "BeamOn", "Tracer Beams", SilentAimSettings.TracerESPEnabled, function(v) SilentAimSettings.TracerESPEnabled = v end)
-    addToggle(tr, "BeamT", "Tracer Target Only", SilentAimSettings.TracerTargetOnly, function(v) SilentAimSettings.TracerTargetOnly = v end)
-    tr:AddSlider("BeamW", {
-        Text = "Thickness x100", Default = 15, Min = 5, Max = 50, Rounding = 0,
-        Callback = function(v) SilentAimSettings.TracerThickness = v / 100 end,
-    })
-    addToggle(tr, "KillFX", "Kill Effect", SilentAimSettings.KillEffectEnabled, function(v) SilentAimSettings.KillEffectEnabled = v end)
-    addToggle(tr, "KillLog", "Kill Logs", SilentAimSettings.KillLogsEnabled, function(v) SilentAimSettings.KillLogsEnabled = v end)
-    addToggle(tr, "HitLog", "Hit Logs", SilentAimSettings.HitLogsEnabled, function(v) SilentAimSettings.HitLogsEnabled = v end)
-    addToggle(tr, "HitSnd", "Custom Hit Sound", SilentAimSettings.CustomHitSoundEnabled, function(v) SilentAimSettings.CustomHitSoundEnabled = v end)
-    tr:AddLabel("Hit Sound")
-    addExclusiveList(tr, "HitSnd", { "TF2 Hit", "Neverlose", "Minecraft Hit 1", "MLG Hit", "Rust", "Skeet", "Fatality" },
-        function() return SilentAimSettings.HitSoundName or "Neverlose" end,
-        function(v) SilentAimSettings.HitSoundName = v end)
-    addToggle(tr, "KillSnd", "Custom Kill Sound", SilentAimSettings.CustomKillSoundEnabled, function(v) SilentAimSettings.CustomKillSoundEnabled = v end)
-    tr:AddLabel("Kill Sound")
-    addExclusiveList(tr, "KillSnd", { "Fahhh", "Vine Boom", "CoD Kaboom", "Laugh", "iPhone Ding", "Creepy Bell" },
-        function() return SilentAimSettings.KillSoundName or "Vine Boom" end,
-        function(v) SilentAimSettings.KillSoundName = v end)
-
     -- WORLD
     local world = Tabs.World:AddLeftGroupbox("Environment")
     addToggle(world, "NoFog", "Remove Fog", SilentAimSettings.RemoveFog, function(v)
@@ -2184,28 +1697,7 @@ local function loadUI()
         SilentAimSettings.WorldGradient = v; applyWorldGradient()
     end)
 
-    -- SETTINGS accent + unload
-    local accentBox = Tabs.Settings:AddLeftGroupbox("Accent Color")
-    if accentBox.AddColorPicker then
-        accentBox:AddColorPicker("AccentPicker", {
-            Text = "Accent / Outlines",
-            Default = Library.Scheme.AccentColor,
-            Callback = function(c) setAccent(c) end,
-        })
-    end
-    for _, e in ipairs({
-        { "Pink", Color3.fromRGB(255, 182, 193) },
-        { "Blue", Color3.fromRGB(140, 180, 255) },
-        { "Green", Color3.fromRGB(140, 255, 180) },
-        { "Purple", Color3.fromRGB(200, 140, 255) },
-        { "Red", Color3.fromRGB(255, 100, 120) },
-        { "Orange", Color3.fromRGB(255, 170, 90) },
-        { "Cyan", Color3.fromRGB(100, 230, 255) },
-        { "White", Color3.fromRGB(235, 235, 245) },
-    }) do
-        accentBox:AddButton({ Text = e[1], Func = function() setAccent(e[2]) end })
-    end
-
+    -- SETTINGS
     local menu = Tabs.Settings:AddLeftGroupbox("Menu")
     menu:AddLabel("Menu toggle: RightShift")
     menu:AddLabel("Hotkeys start blank — set on each toggle")
@@ -2218,7 +1710,7 @@ local function loadUI()
             if cursorConnection then cursorConnection:Disconnect() end
             pcall(function() fov_circle:Remove() end)
             pcall(function() mouse_box:Remove() end)
-            stopNoclip(); stopNoclipPunch(); stopInvisible(); stopFastSwitch()
+            stopNoclipPunch(); stopFastSwitch()
             for _, p in ipairs(Players:GetPlayers()) do removeESPData(p) end
             pcall(function() Library:Unload() end)
             print("SPENT HUB unloaded.")
@@ -2446,9 +1938,7 @@ UserInputService.InputBegan:Connect(function(input, processed)
         pcall(function() if Library and Library.Unload then Library:Unload() end end)
         pcall(function() fov_circle:Remove() end)
         pcall(function() mouse_box:Remove() end)
-        stopNoclip()
         stopNoclipPunch()
-        stopInvisible()
         stopFastSwitch()
         for _, p in ipairs(Players:GetPlayers()) do removeESPData(p) end
         print("SPENT HUB unloaded.")
@@ -2518,7 +2008,7 @@ oldNamecall = hookmetamethod(game, "__namecall", newcclosure(function(...)
                 local r = Args[2]
                 local hit = currentTarget
                 if hit and hit.Parent then
-                    Args[2] = Ray.new(r.Origin, getDirection(r.Origin, hit.Position))
+                    Args[2] = Ray.new(r.Origin, getSpreadDirection(r.Origin, hit))
                     return oldNamecall(unpack(Args))
                 end
             end
@@ -2527,7 +2017,7 @@ oldNamecall = hookmetamethod(game, "__namecall", newcclosure(function(...)
                 local r = Args[2]
                 local hit = currentTarget
                 if hit and hit.Parent then
-                    Args[2] = Ray.new(r.Origin, getDirection(r.Origin, hit.Position))
+                    Args[2] = Ray.new(r.Origin, getSpreadDirection(r.Origin, hit))
                     return oldNamecall(unpack(Args))
                 end
             end
@@ -2536,7 +2026,7 @@ oldNamecall = hookmetamethod(game, "__namecall", newcclosure(function(...)
                 local r = Args[2]
                 local hit = currentTarget
                 if hit and hit.Parent then
-                    Args[2] = Ray.new(r.Origin, getDirection(r.Origin, hit.Position))
+                    Args[2] = Ray.new(r.Origin, getSpreadDirection(r.Origin, hit))
                     return oldNamecall(unpack(Args))
                 end
             end
@@ -2545,7 +2035,7 @@ oldNamecall = hookmetamethod(game, "__namecall", newcclosure(function(...)
                 local o = Args[2]
                 local hit = currentTarget
                 if hit and hit.Parent then
-                    Args[3] = getDirection(o, hit.Position)
+                    Args[3] = getSpreadDirection(o, hit)
                     return oldNamecall(unpack(Args))
                 end
             end
