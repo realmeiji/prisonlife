@@ -167,7 +167,26 @@ local GetPartsObscuringTarget = Camera.GetPartsObscuringTarget
 local FindFirstChild = game.FindFirstChild
 local RenderStepped = RunService.RenderStepped
 local GetMouseLocation = UserInputService.GetMouseLocation
-local ValidTargetParts = {"Head", "HumanoidRootPart"}
+-- Precision Hub target parts
+local RandomPartNames = {"Head", "Torso", "Left Arm", "Right Arm", "Left Leg", "Right Leg", "HumanoidRootPart"}
+local CurrentRandomPart = "HumanoidRootPart"
+local ValidTargetParts = RandomPartNames
+
+task.spawn(function()
+    while true do
+        if SilentAimSettings.TargetPart == "Random" then
+            CurrentRandomPart = RandomPartNames[math.random(1, #RandomPartNames)]
+        end
+        task.wait(0.5)
+    end
+end)
+
+local function getEffectiveTargetPart()
+    if SilentAimSettings.TargetPart == "Random" then
+        return CurrentRandomPart
+    end
+    return SilentAimSettings.TargetPart
+end
 local PredictionAmount = 0.165
 
 local originalMouseIconEnabled = UserInputService.MouseIconEnabled
@@ -275,8 +294,6 @@ local ExpectedArguments = {
 
 local function CalculateChance(Percentage)
     Percentage = math.floor(Percentage)
-    if Percentage >= 100 then return true end
-    if Percentage <= 0 then return false end
     local chance = math.floor(Random.new().NextNumber(Random.new(), 0, 1) * 100) / 100
     return chance <= Percentage / 100
 end
@@ -298,24 +315,44 @@ end
 
 local function getDirection(Origin, Position) return (Position - Origin).Unit * 1000 end
 
--- Account for weapon/part size spread so redirected rays still land on the hitbox (precision-style)
-local function getSpreadDirection(Origin, HitPart)
+-- Precision Hub spread redirect (exact)
+local function getSpreadDirection(Origin, OriginalDirection, HitPart)
     if typeof(HitPart) ~= "Instance" or not HitPart.Parent then
-        return getDirection(Origin, HitPart and HitPart.Position or Origin)
+        return OriginalDirection
     end
+
+    local OriginalDistance = OriginalDirection.Magnitude
+    if OriginalDistance == 0 then OriginalDistance = 1000 end
+
     local PartSize = HitPart.Size
     local SpreadX = (math.random() - 0.5) * (PartSize.X + 2) * 0.2
     local SpreadY = (math.random() - 0.5) * (PartSize.Y + 2) * 0.2
     local SpreadZ = (math.random() - 0.5) * (PartSize.Z + 2) * 0.2
-    local TargetPosition = HitPart.Position + Vector3.new(SpreadX, SpreadY, SpreadZ)
-    local NewDirection = TargetPosition - Origin
-    local NewDistance = NewDirection.Magnitude
-    if NewDistance == 0 then
-        return getDirection(Origin, HitPart.Position)
+
+    local RandomOffset = Vector3.new(SpreadX, SpreadY, SpreadZ)
+    if RandomOffset.Magnitude == 0 then
+        RandomOffset = Vector3.new(0.1, 0.1, 0.1)
     end
-    local OriginalDistance = (HitPart.Position - Origin).Magnitude
-    if OriginalDistance == 0 then OriginalDistance = 1000 end
-    return NewDirection.Unit * math.max(OriginalDistance, NewDistance, 1000)
+
+    local BasePosition = HitPart.Position
+    local TargetPosition = BasePosition + RandomOffset
+
+    local NewDirection = (TargetPosition - Origin)
+    local NewDistance = NewDirection.Magnitude
+
+    if NewDistance == 0 then
+        return OriginalDirection
+    end
+
+    local FinalDistance = math.max(OriginalDistance, NewDistance)
+    return NewDirection.Unit * FinalDistance
+end
+
+local function getRedirectedDirection(Origin, OriginalDirection)
+    if currentTarget and currentTarget.Parent then
+        return getSpreadDirection(Origin, OriginalDirection, currentTarget)
+    end
+    return nil
 end
 local function getCenter()
     local vp = Camera.ViewportSize
@@ -406,13 +443,8 @@ local function getClosestPlayer()
         local HumanoidRootPart = FindFirstChild(Character, "HumanoidRootPart")
         local Humanoid = FindFirstChild(Character, "Humanoid")
         if not HumanoidRootPart or not Humanoid or Humanoid.Health <= 0 then continue end
-        local targetPartName = SilentAimSettings.TargetPart
-        local partInstance
-        if targetPartName == "Random" then
-            partInstance = Character[ValidTargetParts[math.random(1, #ValidTargetParts)]]
-        else
-            partInstance = FindFirstChild(Character, targetPartName) or HumanoidRootPart
-        end
+        -- Precision: resolve effective part name (Random rotates on its own timer)
+        local partInstance = FindFirstChild(Character, getEffectiveTargetPart()) or HumanoidRootPart
         if not partInstance then continue end
         local ScreenPosition, OnScreen = getPositionOnScreen(partInstance.Position)
         if not OnScreen then continue end
@@ -1597,7 +1629,7 @@ local function loadUI()
     end, "SilentAim")
     aim:AddDropdown("SA_Part", {
         Text = "Target Part",
-        Values = { "Head", "HumanoidRootPart", "Random" },
+        Values = { "Head", "Torso", "Left Arm", "Right Arm", "Left Leg", "Right Leg", "HumanoidRootPart", "Random" },
         Default = SilentAimSettings.TargetPart,
         Callback = function(v) if typeof(v) == "string" then SilentAimSettings.TargetPart = v end end,
     })
@@ -2049,47 +2081,58 @@ oldNamecall = hookmetamethod(game, "__namecall", newcclosure(function(...)
         end
     end
 
-    local chance = CalculateChance(SilentAimSettings.HitChance)
-    if SilentAimSettings.Enabled and self == workspace and not checkcaller() and chance == true and not AutoShootRaycastInProgress then
-        if Method == "FindPartOnRayWithIgnoreList" and SilentAimSettings.SilentAimMethod == Method then
+    -- Precision Hub hitchance + redirect (roll only on silent-aim methods)
+    if SilentAimSettings.Enabled and self == workspace and not checkcaller() and not AutoShootRaycastInProgress then
+        local methodMatch = SilentAimSettings.SilentAimMethod
+        local methodLower = typeof(methodMatch) == "string" and methodMatch:lower() or ""
+        if Method == "FindPartOnRayWithIgnoreList" and methodMatch == Method then
             if ValidateArguments(Args, ExpectedArguments.FindPartOnRayWithIgnoreList) then
-                local r = Args[2]
-                local hit = currentTarget
-                if hit and hit.Parent then
-                    Args[2] = Ray.new(r.Origin, getSpreadDirection(r.Origin, hit))
-                    return oldNamecall(unpack(Args))
+                local chance = CalculateChance(SilentAimSettings.HitChance)
+                if chance == true then
+                    local r = Args[2]
+                    local NewDir = getRedirectedDirection(r.Origin, r.Direction)
+                    if NewDir then
+                        Args[2] = Ray.new(r.Origin, NewDir)
+                    end
                 end
             end
-        elseif Method == "FindPartOnRayWithWhitelist" and SilentAimSettings.SilentAimMethod == Method then
+        elseif Method == "FindPartOnRayWithWhitelist" and methodMatch == Method then
             if ValidateArguments(Args, ExpectedArguments.FindPartOnRayWithWhitelist) then
-                local r = Args[2]
-                local hit = currentTarget
-                if hit and hit.Parent then
-                    Args[2] = Ray.new(r.Origin, getSpreadDirection(r.Origin, hit))
-                    return oldNamecall(unpack(Args))
+                local chance = CalculateChance(SilentAimSettings.HitChance)
+                if chance == true then
+                    local r = Args[2]
+                    local NewDir = getRedirectedDirection(r.Origin, r.Direction)
+                    if NewDir then
+                        Args[2] = Ray.new(r.Origin, NewDir)
+                    end
                 end
             end
-        elseif (Method == "FindPartOnRay" or Method == "findPartOnRay") and SilentAimSettings.SilentAimMethod:lower() == Method:lower() then
+        elseif (Method == "FindPartOnRay" or Method == "findPartOnRay") and methodLower == Method:lower() then
             if ValidateArguments(Args, ExpectedArguments.FindPartOnRay) then
-                local r = Args[2]
-                local hit = currentTarget
-                if hit and hit.Parent then
-                    Args[2] = Ray.new(r.Origin, getSpreadDirection(r.Origin, hit))
-                    return oldNamecall(unpack(Args))
+                local chance = CalculateChance(SilentAimSettings.HitChance)
+                if chance == true then
+                    local r = Args[2]
+                    local NewDir = getRedirectedDirection(r.Origin, r.Direction)
+                    if NewDir then
+                        Args[2] = Ray.new(r.Origin, NewDir)
+                    end
                 end
             end
-        elseif Method == "Raycast" and SilentAimSettings.SilentAimMethod == Method then
+        elseif Method == "Raycast" and methodMatch == Method then
             if ValidateArguments(Args, ExpectedArguments.Raycast) then
-                local o = Args[2]
-                local hit = currentTarget
-                if hit and hit.Parent then
-                    Args[3] = getSpreadDirection(o, hit)
-                    return oldNamecall(unpack(Args))
+                local chance = CalculateChance(SilentAimSettings.HitChance)
+                if chance == true then
+                    local o = Args[2]
+                    local d = Args[3]
+                    local NewDir = getRedirectedDirection(o, d)
+                    if NewDir then
+                        Args[3] = NewDir
+                    end
                 end
             end
         end
     end
-    return oldNamecall(...)
+    return oldNamecall(unpack(Args))
 end))
 
 local oldIndex = nil
