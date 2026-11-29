@@ -122,7 +122,7 @@ local SilentAimSettings = {
     SpeedValue = 16, JumpPowerValue = 50,
     KorbloxEnabled = false, HeadlessEnabled = false,
     FastSwitchEnabled = false, FastSwitchDelay = 0.05,
-    FastSwitchList = {"M9", "Revolver", "Remington 870", "MP5", "M4A1", "M700", "AK-47"},
+    FastSwitchList = {"M9", "Revolver", "Remington 870", "MP5", "M4A1", "M700", "AK-47", "FAL"},
     FastSwitchHotkey = Enum.KeyCode.H, NoclipPunchEnabled = false,
     RemoveFog = false,
     CustomSkybox = false,
@@ -1679,9 +1679,9 @@ local function loadUI()
     })
     fs:AddLabel("Guns to Cycle")
     if typeof(SilentAimSettings.FastSwitchList) ~= "table" then
-        SilentAimSettings.FastSwitchList = { "M9", "Revolver", "Remington 870", "MP5", "M4A1", "M700", "AK-47" }
+        SilentAimSettings.FastSwitchList = { "M9", "Revolver", "Remington 870", "MP5", "M4A1", "M700", "AK-47", "FAL" }
     end
-    addMultiList(fs, "FS_Gun", { "M9", "Revolver", "Remington 870", "MP5", "M4A1", "M700", "AK-47" }, SilentAimSettings.FastSwitchList)
+    addMultiList(fs, "FS_Gun", { "M9", "Revolver", "Remington 870", "MP5", "M4A1", "M700", "AK-47", "FAL" }, SilentAimSettings.FastSwitchList)
 
     -- Shuffle Reload: label + hotkey picker (same row style as toggles' keybind)
     -- Renders as: Shuffle Reload  [None]  — bind any key, press to equip+reload all guns
