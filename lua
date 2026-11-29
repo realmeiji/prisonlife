@@ -111,7 +111,7 @@ local SilentAimSettings = {
     FOVRadius = 130, FOVVisible = false, FOVCenter = false,
     ShowSilentAimTarget = false, MouseHitPrediction = false, MouseHitPredictionAmount = 0.165,
     HitChance = 100, TargetCop = true, TargetInmate = true, TargetCriminal = true,
-    ForcefieldCheck = true, FriendCheck = true, TargetingMode = "Manual",
+    ForcefieldCheck = true, TargetingMode = "Manual",
     ESP_Enabled = false, ESP_Team = false, ESP_Highlight = true, ESP_Name = true,
     ESP_Health = true, ESP_Trace = false, ESP_MaxDistance = 1500,
     ESP_HighlightColor = Color3.fromRGB(255, 182, 193),
@@ -122,7 +122,7 @@ local SilentAimSettings = {
     SpeedValue = 16, JumpPowerValue = 50,
     KorbloxEnabled = false, HeadlessEnabled = false,
     FastSwitchEnabled = false, FastSwitchDelay = 0.05,
-    FastSwitchList = {"M9", "Revolver", "Remington 870", "MP5", "M4A1", "M700", "AK-47", "FAL"},
+    FastSwitchList = {"M9", "Revolver", "Remington 870", "MP5", "M4A1", "M700", "AK-47"},
     FastSwitchHotkey = Enum.KeyCode.H, NoclipPunchEnabled = false,
     RemoveFog = false,
     CustomSkybox = false,
@@ -167,26 +167,7 @@ local GetPartsObscuringTarget = Camera.GetPartsObscuringTarget
 local FindFirstChild = game.FindFirstChild
 local RenderStepped = RunService.RenderStepped
 local GetMouseLocation = UserInputService.GetMouseLocation
--- Precision Hub target parts
-local RandomPartNames = {"Head", "Torso", "Left Arm", "Right Arm", "Left Leg", "Right Leg", "HumanoidRootPart"}
-local CurrentRandomPart = "HumanoidRootPart"
-local ValidTargetParts = RandomPartNames
-
-task.spawn(function()
-    while true do
-        if SilentAimSettings.TargetPart == "Random" then
-            CurrentRandomPart = RandomPartNames[math.random(1, #RandomPartNames)]
-        end
-        task.wait(0.5)
-    end
-end)
-
-local function getEffectiveTargetPart()
-    if SilentAimSettings.TargetPart == "Random" then
-        return CurrentRandomPart
-    end
-    return SilentAimSettings.TargetPart
-end
+local ValidTargetParts = {"Head", "HumanoidRootPart"}
 local PredictionAmount = 0.165
 
 local originalMouseIconEnabled = UserInputService.MouseIconEnabled
@@ -433,12 +414,6 @@ local function getClosestPlayer()
     for _, Player in next, GetPlayers(Players) do
         if Player == LocalPlayer then continue end
         if isWhitelisted(Player) then continue end
-        if SilentAimSettings.FriendCheck then
-            local okFriend, isFriend = pcall(function()
-                return LocalPlayer:IsFriendsWith(Player.UserId)
-            end)
-            if okFriend and isFriend then continue end
-        end
         if SilentAimSettings.TeamCheck and Player.Team == LocalPlayer.Team then continue end
         if not matchesTeam(Player) then continue end
         if SilentAimSettings.ForcefieldCheck and HasForcefield(Player) then continue end
@@ -449,8 +424,13 @@ local function getClosestPlayer()
         local HumanoidRootPart = FindFirstChild(Character, "HumanoidRootPart")
         local Humanoid = FindFirstChild(Character, "Humanoid")
         if not HumanoidRootPart or not Humanoid or Humanoid.Health <= 0 then continue end
-        -- Precision: resolve effective part name (Random rotates on its own timer)
-        local partInstance = FindFirstChild(Character, getEffectiveTargetPart()) or HumanoidRootPart
+        local targetPartName = SilentAimSettings.TargetPart
+        local partInstance
+        if targetPartName == "Random" then
+            partInstance = Character[ValidTargetParts[math.random(1, #ValidTargetParts)]]
+        else
+            partInstance = FindFirstChild(Character, targetPartName) or HumanoidRootPart
+        end
         if not partInstance then continue end
         local ScreenPosition, OnScreen = getPositionOnScreen(partInstance.Position)
         if not OnScreen then continue end
@@ -765,11 +745,9 @@ local Lighting = game:GetService("Lighting")
 local Debris = game:GetService("Debris")
 
 -- ===================== SHUFFLE RELOAD =====================
--- One-shot (not a loop): press hotkey -> equip each owned gun and reload it,
--- 0.1 ms gap between weapons (same interval idea as Fast Switch, single pass).
--- PreserveSounds: clone Handle sounds under Camera so reload SFX keep playing on unequip.
+-- Equip every gun in backpack/character and fire reload immediately so reload SFX play.
+-- PreserveSounds: clone + parent shoot/reload sounds under Camera so they are not killed on unequip.
 local SHUFFLE_GUN_NAMES = {"M9", "AK-47", "M4A1", "Remington 870", "M700", "MP5", "Revolver", "FAL", "Taser"}
-local SHUFFLE_INTERVAL = 0.0001 -- 0.1 ms
 local shuffleReloadBusy = false
 
 local function preserveToolSounds(tool)
@@ -780,14 +758,12 @@ local function preserveToolSounds(tool)
         if child:IsA("Sound") then
             pcall(function()
                 local clone = child:Clone()
-                clone.Name = "ShufflePreserved_" .. tostring(child.Name)
                 clone.Parent = Camera
-                -- keep whatever state it had; if already playing, it continues under Camera
-                if child.IsPlaying or child.Playing then
-                    clone.TimePosition = child.TimePosition
-                    clone:Play()
+                clone.Playing = child.Playing
+                if not clone.Playing then
+                    -- leave idle; game may Play the original; keep clone alive briefly
                 end
-                task.delay(6, function()
+                task.delay(4, function()
                     pcall(function() clone:Destroy() end)
                 end)
             end)
@@ -795,37 +771,24 @@ local function preserveToolSounds(tool)
     end
 end
 
--- Hook Sound:Play on tools during shuffle so new reload sounds also get preserved under Camera
-local shufflePreserveHooked = false
-local function ensureShuffleSoundHook()
-    if shufflePreserveHooked then return end
-    shufflePreserveHooked = true
-    -- namecall Play path already clones gun sounds under Camera in this script; nothing extra required
-end
-
-local function findGunReloadRemote()
-    local candidates = {
-        function()
-            local gr = ReplicatedStorage:FindFirstChild("GunRemotes")
-            return gr and (gr:FindFirstChild("FuncReload") or gr:FindFirstChild("Reload"))
-        end,
-        function()
-            return ReplicatedStorage:FindFirstChild("ReloadEvent") or ReplicatedStorage:FindFirstChild("Reload")
-        end,
-    }
-    for _, getter in ipairs(candidates) do
-        local ok, rem = pcall(getter)
-        if ok and rem then return rem end
-    end
-    return nil
-end
-
 local function triggerWeaponReload(tool)
     if not tool then return end
-    ensureShuffleSoundHook()
-    pcall(function() preserveToolSounds(tool) end)
-
-    -- zero local ammo so client reload path is eligible
+    pcall(function()
+        preserveToolSounds(tool)
+        -- activate tool to request reload when empty / trigger reload path
+        tool:Activate()
+    end)
+    pcall(function()
+        local FuncReload = nil
+        local gunRemotes = ReplicatedStorage:FindFirstChild("GunRemotes")
+        if gunRemotes then
+            FuncReload = gunRemotes:FindFirstChild("FuncReload")
+        end
+        if FuncReload then
+            FuncReload:InvokeServer()
+        end
+    end)
+    -- force empty so reload path runs on some PL builds
     pcall(function()
         if tool:GetAttribute("Local_CurrentAmmo") ~= nil then
             tool:SetAttribute("Local_CurrentAmmo", 0)
@@ -833,30 +796,8 @@ local function triggerWeaponReload(tool)
         if tool:GetAttribute("CurrentAmmo") ~= nil then
             tool:SetAttribute("CurrentAmmo", 0)
         end
-        if tool:GetAttribute("Local_ReloadSession") ~= nil then
-            tool:SetAttribute("Local_ReloadSession", 0)
-        end
-    end)
-
-    -- fire known reload remotes
-    pcall(function()
-        local rem = findGunReloadRemote()
-        if rem then
-            if rem:IsA("RemoteFunction") then
-                rem:InvokeServer()
-            elseif rem:IsA("RemoteEvent") then
-                rem:FireServer()
-            end
-        end
-    end)
-
-    -- Activate so the tool's own reload / empty handler runs and plays SFX
-    pcall(function()
         tool:Activate()
     end)
-
-    -- after activate, preserve again in case new sounds were created
-    pcall(function() preserveToolSounds(tool) end)
 end
 
 getgenv().ShuffleReload = function()
@@ -870,8 +811,6 @@ getgenv().ShuffleReload = function()
             shuffleReloadBusy = false
             return
         end
-
-        -- collect owned guns (backpack + character), unique by name, stable order
         local names = {}
         local seen = {}
         for _, container in ipairs({ backpack, char }) do
@@ -884,27 +823,17 @@ getgenv().ShuffleReload = function()
                 end
             end
         end
-
-        if #names == 0 then
-            shuffleReloadBusy = false
-            notify("Shuffle Reload — no guns")
-            return
-        end
-
         for _, weaponName in ipairs(names) do
             local tool = backpack:FindFirstChild(weaponName) or (char and char:FindFirstChild(weaponName))
             if tool and tool:IsA("Tool") then
-                -- equip
                 pcall(function() humanoid:EquipTool(tool) end)
-                -- tiny wait so equip registers, then reload immediately
-                task.wait(SHUFFLE_INTERVAL)
+                -- reload as soon as equipped
+                task.wait(0.0001) -- 0.1 ms requested
                 triggerWeaponReload(tool)
                 preserveToolSounds(tool)
-                -- gap before next weapon (0.1 ms) so each reload SFX can start
-                task.wait(SHUFFLE_INTERVAL)
+                task.wait(0.0001)
             end
         end
-
         shuffleReloadBusy = false
         notify("Shuffle Reload done")
     end)
@@ -1686,7 +1615,7 @@ local function loadUI()
     end, "SilentAim")
     aim:AddDropdown("SA_Part", {
         Text = "Target Part",
-        Values = { "Head", "Torso", "Left Arm", "Right Arm", "Left Leg", "Right Leg", "HumanoidRootPart", "Random" },
+        Values = { "Head", "HumanoidRootPart", "Random" },
         Default = SilentAimSettings.TargetPart,
         Callback = function(v) if typeof(v) == "string" then SilentAimSettings.TargetPart = v end end,
     })
@@ -1712,7 +1641,6 @@ local function loadUI()
 
     local filters = Tabs.Main:AddRightGroupbox("Filters / FOV")
     addToggle(filters, "SA_Team", "Team Check", SilentAimSettings.TeamCheck, function(v) SilentAimSettings.TeamCheck = v end)
-    addToggle(filters, "SA_Friend", "Friend Check", SilentAimSettings.FriendCheck ~= false, function(v) SilentAimSettings.FriendCheck = v end)
     addToggle(filters, "SA_Vis", "Visible Check", SilentAimSettings.VisibleCheck, function(v) SilentAimSettings.VisibleCheck = v end)
     addToggle(filters, "SA_Cop", "Target Cop", SilentAimSettings.TargetCop, function(v) SilentAimSettings.TargetCop = v end)
     addToggle(filters, "SA_Inm", "Target Inmate", SilentAimSettings.TargetInmate, function(v) SilentAimSettings.TargetInmate = v end)
@@ -1737,9 +1665,9 @@ local function loadUI()
     })
     fs:AddLabel("Guns to Cycle")
     if typeof(SilentAimSettings.FastSwitchList) ~= "table" then
-        SilentAimSettings.FastSwitchList = { "M9", "Revolver", "Remington 870", "MP5", "M4A1", "M700", "AK-47", "FAL" }
+        SilentAimSettings.FastSwitchList = { "M9", "Revolver", "Remington 870", "MP5", "M4A1", "M700", "AK-47" }
     end
-    addMultiList(fs, "FS_Gun", { "M9", "Revolver", "Remington 870", "MP5", "M4A1", "M700", "AK-47", "FAL" }, SilentAimSettings.FastSwitchList)
+    addMultiList(fs, "FS_Gun", { "M9", "Revolver", "Remington 870", "MP5", "M4A1", "M700", "AK-47" }, SilentAimSettings.FastSwitchList)
 
     -- Shuffle Reload: label + hotkey picker (same row style as toggles' keybind)
     -- Renders as: Shuffle Reload  [None]  — bind any key, press to equip+reload all guns
