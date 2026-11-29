@@ -925,6 +925,35 @@ local function loadUI()
     pcall(function() loadstring(game:HttpGet(repo .. "addons/ThemeManager.lua"))() end)
     pcall(function() loadstring(game:HttpGet(repo .. "addons/SaveManager.lua"))() end)
 
+    -- Lucide icon module: majesko fork's default URL 404s, so load known working sources
+    -- Keep sidebar compact = icon-only (no "Icon + Tab Name" labels)
+    pcall(function()
+        local iconUrls = {
+            "https://raw.githubusercontent.com/deividcomsono/lucide-roblox-direct/refs/heads/main/source.lua",
+            "https://raw.githubusercontent.com/notpoiu/lucide-roblox-direct/refs/heads/main/source.lua",
+            "https://raw.githubusercontent.com/notpoiu/Molto/refs/heads/main/source.lua",
+            "https://raw.githubusercontent.com/mstudio45/lucide-roblox-direct/refs/heads/main/source.lua",
+        }
+        local mod = nil
+        for _, url in ipairs(iconUrls) do
+            local ok, res = pcall(function()
+                local body = game:HttpGet(url)
+                if not body or #body < 100 then error("empty") end
+                local chunk = loadstring(body)
+                if not chunk then error("compile") end
+                return chunk()
+            end)
+            if ok and res and (res.GetAsset or (type(res) == "table" and res.GetAsset)) then
+                mod = res
+                break
+            end
+        end
+        if mod and Library.SetIconModule then
+            if mod.SetProvider then pcall(function() mod:SetProvider("lucide") end) end
+            Library:SetIconModule(mod)
+        end
+    end)
+
     Library.Scheme.AccentColor = Color3.fromRGB(255, 182, 193)
     Library.Scheme.BackgroundColor = Color3.fromRGB(10, 13, 18)
     Library.Scheme.MainColor = Color3.fromRGB(18, 22, 30)
@@ -1622,13 +1651,32 @@ local function loadUI()
     end
     addMultiList(fs, "FS_Gun", { "M9", "Revolver", "Remington 870", "MP5", "M4A1", "M700", "AK-47" }, SilentAimSettings.FastSwitchList)
 
-    -- Shuffle Reload (hotkey only, no toggle) sits under Fast Switch
+    -- Shuffle Reload: label + hotkey picker (same row style as toggles' keybind)
+    -- Renders as: Shuffle Reload  [None]  — bind any key, press to equip+reload all guns
     local shuffleBox = Tabs.Main:AddRightGroupbox("Shuffle Reload")
-    shuffleBox:AddLabel("Press bound key to equip+reload every gun")
     SilentAimSettings.Hotkeys["ShuffleReload"] = SilentAimSettings.Hotkeys["ShuffleReload"] or "None"
-    if shuffleBox.AddKeyPicker then
+    local shuffleLabel = shuffleBox:AddLabel("Shuffle Reload")
+    if shuffleLabel and shuffleLabel.AddKeyPicker then
+        shuffleLabel:AddKeyPicker("ShuffleReload_HK", {
+            Text = "Hotkey",
+            Default = "None",
+            Mode = "Press",
+            SyncToggleState = false,
+            Callback = function()
+                if getgenv().ShuffleReload then
+                    getgenv().ShuffleReload()
+                end
+            end,
+            ChangedCallback = function(key)
+                local name = typeof(key) == "EnumItem" and key.Name or tostring(key or "None")
+                if name == "" or name == "nil" then name = "None" end
+                SilentAimSettings.Hotkeys["ShuffleReload"] = name
+            end,
+        })
+    elseif shuffleBox.AddKeyPicker then
+        -- fallback if Label:AddKeyPicker unavailable
         shuffleBox:AddKeyPicker("ShuffleReload_HK", {
-            Text = "Key",
+            Text = "Shuffle Reload",
             Default = "None",
             Mode = "Toggle",
             SyncToggleState = false,
