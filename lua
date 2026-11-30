@@ -778,122 +778,199 @@ local Lighting = game:GetService("Lighting")
 local Debris = game:GetService("Debris")
 
 -- ===================== SHUFFLE RELOAD =====================
--- PC only. Hotkey press (no toggle): one pass over owned guns.
--- Equip each gun -> reload immediately -> 0.1 ms gap to next.
--- PreserveSounds: existing namecall Play hook clones gun SFX under Camera
--- so reload sounds keep playing while the next gun equips (combined SFX).
-local SHUFFLE_GUN_NAMES = {"M9", "AK-47", "M4A1", "Remington 870", "M700", "MP5", "Revolver", "FAL", "Taser"}
-local SHUFFLE_INTERVAL = 0.0001 -- 0.1 milliseconds between equip+reload steps
-local shuffleReloadBusy = false
+-- From Spent reload-shuffle build: equip each gun + refill + preserve/stack reload SFX
+-- PC only · hotkey only (no toggle) · 0.1s step between guns so sounds stack
+local RELOAD_SHUFFLE_GUNS = { "M9", "Revolver", "Remington 870", "MP5", "M4A1", "M700", "AK-47", "FAL", "Taser" }
+local reloadShuffleBusy = false
+local SoundService = game:GetService("SoundService")
+pcall(function() SoundService.RespectFilteringEnabled = false end)
 
-local function findGunReloadRemote()
-    local ok, rem = pcall(function()
-        local gr = ReplicatedStorage:FindFirstChild("GunRemotes")
-        if not gr then return nil end
-        return gr:FindFirstChild("FuncReload") or gr:FindFirstChild("Reload")
-    end)
-    if ok and rem then return rem end
-    return nil
+local ToolPropertiesFolder = nil
+local GunRemotesFolder = nil
+pcall(function()
+    local sm = ReplicatedStorage:FindFirstChild("SharedModules")
+    if sm then ToolPropertiesFolder = sm:FindFirstChild("ToolProperties") end
+end)
+pcall(function()
+    GunRemotesFolder = ReplicatedStorage:FindFirstChild("GunRemotes")
+end)
+
+local toolPropsCache = {}
+local function getToolProps(toolName)
+    if toolPropsCache[toolName] ~= nil then
+        return toolPropsCache[toolName] ~= false and toolPropsCache[toolName] or nil
+    end
+    local props = nil
+    if ToolPropertiesFolder then
+        local mod = ToolPropertiesFolder:FindFirstChild(toolName)
+        if mod then
+            local ok, res = pcall(require, mod)
+            if ok and type(res) == "table" then props = res end
+        end
+    end
+    toolPropsCache[toolName] = props or false
+    return props
 end
 
-local function triggerWeaponReload(tool)
+local function resolveMaxAmmo(tool)
+    if not tool then return 30 end
+    for _, key in ipairs({ "MaxAmmo", "Local_MaxAmmo", "MagazineSize", "ClipSize", "Capacity" }) do
+        local v = tool:GetAttribute(key)
+        if typeof(v) == "number" and v > 0 then return math.floor(v) end
+    end
+    local props = getToolProps(tool.Name)
+    if props then
+        for _, key in ipairs({ "MaxAmmo", "Ammo", "MagazineSize", "ClipSize", "Capacity", "MaxRounds" }) do
+            local v = props[key]
+            if typeof(v) == "number" and v > 0 then return math.floor(v) end
+        end
+    end
+    local defaults = {
+        ["M9"] = 15, ["Revolver"] = 6, ["Remington 870"] = 6, ["MP5"] = 30,
+        ["M4A1"] = 30, ["M700"] = 5, ["AK-47"] = 30, ["FAL"] = 20, ["Taser"] = 4,
+    }
+    return defaults[tool.Name] or 30
+end
+
+local function playPreservedReloadSounds(tool)
     if not tool then return end
-
-    -- Make client reload path eligible
+    local function clonePlay(snd)
+        if not snd or not snd:IsA("Sound") then return end
+        pcall(function()
+            local c = snd:Clone()
+            c.Name = "NoctyraReloadPreserve"
+            c.Looped = false
+            c.Parent = workspace.CurrentCamera or workspace
+            c:Play()
+            game:GetService("Debris"):AddItem(c, 6)
+        end)
+    end
     pcall(function()
-        if tool:GetAttribute("Local_CurrentAmmo") ~= nil then
-            tool:SetAttribute("Local_CurrentAmmo", 0)
+        for _, d in ipairs(tool:GetDescendants()) do
+            if d:IsA("Sound") then
+                local n = d.Name:lower()
+                if n:find("reload") or n:find("shell") or n:find("mag") or n:find("chamber") then
+                    clonePlay(d)
+                end
+            end
         end
-        if tool:GetAttribute("CurrentAmmo") ~= nil then
-            tool:SetAttribute("CurrentAmmo", 0)
-        end
-        if tool:GetAttribute("Local_ReloadSession") ~= nil then
-            tool:SetAttribute("Local_ReloadSession", 0)
-        end
-    end)
-
-    -- Server / shared reload remote if present
-    pcall(function()
-        local rem = findGunReloadRemote()
-        if rem then
-            if rem:IsA("RemoteFunction") then
-                rem:InvokeServer()
-            elseif rem:IsA("RemoteEvent") then
-                rem:FireServer()
+        for _, d in ipairs(tool:GetDescendants()) do
+            if d:IsA("Sound") then
+                local n = d.Name:lower()
+                if n:find("reload") or n:find("shell") or n:find("mag") then
+                    pcall(function() d:Play() end)
+                end
             end
         end
     end)
-
-    -- Tool-local Reload remote / Bindable if any
     pcall(function()
-        local r = tool:FindFirstChild("Reload") or tool:FindFirstChild("ReloadEvent")
-        if r then
-            if r:IsA("RemoteEvent") or r:IsA("BindableEvent") then
-                r:Fire()
-            elseif r:IsA("RemoteFunction") or r:IsA("BindableFunction") then
-                r:Invoke()
-            end
+        local char = LocalPlayer.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        local animator = hum and hum:FindFirstChildOfClass("Animator")
+        local anims = ReplicatedStorage:FindFirstChild("Animations")
+        if not animator or not anims then return end
+        local anim = anims:FindFirstChild("ReloadMagazine") or anims:FindFirstChild("ReloadShells")
+        if anim and anim:IsA("Animation") then
+            local track = animator:LoadAnimation(anim)
+            track:Play(0.05, 1, 1.8)
+            task.delay(0.35, function() pcall(function() track:Stop() end) end)
         end
-    end)
-
-    -- Activate so gun controller can enter reload and Play reload SFX
-    -- PreserveSounds namecall clones those Sounds under Camera so they survive unequip
-    pcall(function()
-        tool:Activate()
     end)
 end
 
-getgenv().ShuffleReload = function()
-    -- PC only
+local function refillTool(tool)
+    if not tool or not tool:IsA("Tool") then return end
+    local maxAmmo = resolveMaxAmmo(tool)
+    pcall(function()
+        tool:SetAttribute("Local_CurrentAmmo", maxAmmo)
+        tool:SetAttribute("CurrentAmmo", maxAmmo)
+        tool:SetAttribute("Ammo", maxAmmo)
+        tool:SetAttribute("Local_MaxAmmo", maxAmmo)
+        tool:SetAttribute("MaxAmmo", maxAmmo)
+        tool:SetAttribute("Local_ReloadSession", 0)
+        tool:SetAttribute("ReloadSession", 0)
+        tool:SetAttribute("Reloading", false)
+        tool:SetAttribute("IsReloading", false)
+        tool:SetAttribute("Local_Reloading", false)
+        tool:SetAttribute("CanFire", true)
+        tool:SetAttribute("Local_CanFire", true)
+    end)
+    pcall(function()
+        for _, ch in ipairs(tool:GetDescendants()) do
+            local ln = ch.Name:lower()
+            if (ch:IsA("IntValue") or ch:IsA("NumberValue")) and (ln == "ammo" or ln == "currentammo") then
+                ch.Value = maxAmmo
+            end
+        end
+    end)
+    pcall(function() if updateAmmoLabel then updateAmmoLabel(tool, maxAmmo) end end)
+end
+
+local function collectGuns()
+    local list, seen = {}, {}
+    local function add(container)
+        if not container then return end
+        for _, child in ipairs(container:GetChildren()) do
+            if child:IsA("Tool") and table.find(RELOAD_SHUFFLE_GUNS, child.Name) and not seen[child] then
+                seen[child] = true
+                table.insert(list, child)
+            end
+        end
+    end
+    add(LocalPlayer.Character)
+    add(LocalPlayer:FindFirstChild("Backpack"))
+    return list
+end
+
+local function doReloadShuffle()
     if IS_MOBILE then
         notify("Shuffle Reload is PC only")
         return
     end
-    if shuffleReloadBusy then return end
-    shuffleReloadBusy = true
+    if reloadShuffleBusy then return end
+    reloadShuffleBusy = true
+
+    if not ToolPropertiesFolder then
+        pcall(function()
+            local sm = ReplicatedStorage:FindFirstChild("SharedModules")
+            if sm then ToolPropertiesFolder = sm:FindFirstChild("ToolProperties") end
+        end)
+    end
+
+    local guns = collectGuns()
+    local char = LocalPlayer.Character
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    local n = #guns
+    if n == 0 then
+        reloadShuffleBusy = false
+        notify("No guns to reload")
+        return
+    end
+
+    -- 0.1s between each equip+reload so PreserveSounds can stack audibly
+    local step = 0.1
 
     task.spawn(function()
-        local char = LocalPlayer.Character
-        local humanoid = char and char:FindFirstChildOfClass("Humanoid")
-        local backpack = LocalPlayer:FindFirstChildOfClass("Backpack")
-        if not humanoid or not backpack then
-            shuffleReloadBusy = false
-            return
+        for _, tool in ipairs(guns) do
+            if not tool.Parent then continue end
+            pcall(function()
+                if hum then hum:EquipTool(tool) end
+            end)
+            refillTool(tool)
+            playPreservedReloadSounds(tool)
+            task.wait(step)
         end
-
-        local names = {}
-        local seen = {}
-        for _, container in ipairs({ backpack, char }) do
-            if container then
-                for _, tool in ipairs(container:GetChildren()) do
-                    if tool:IsA("Tool") and table.find(SHUFFLE_GUN_NAMES, tool.Name) and not seen[tool.Name] then
-                        seen[tool.Name] = true
-                        table.insert(names, tool.Name)
-                    end
-                end
-            end
+        for _, tool in ipairs(collectGuns()) do
+            refillTool(tool)
         end
-
-        if #names == 0 then
-            shuffleReloadBusy = false
-            notify("Shuffle Reload — no guns")
-            return
-        end
-
-        for _, weaponName in ipairs(names) do
-            local tool = backpack:FindFirstChild(weaponName) or (char and char:FindFirstChild(weaponName))
-            if tool and tool:IsA("Tool") then
-                pcall(function() humanoid:EquipTool(tool) end)
-                task.wait(SHUFFLE_INTERVAL) -- 0.1 ms — equip registers, then reload
-                triggerWeaponReload(tool)
-                task.wait(SHUFFLE_INTERVAL) -- 0.1 ms before next gun (SFX already preserved under Camera)
-            end
-        end
-
-        shuffleReloadBusy = false
-        notify("Shuffle Reload done")
+        reloadShuffleBusy = false
+        notify("Shuffle Reload · " .. tostring(n) .. " guns")
     end)
 end
+
+-- UI KeyPicker + registerHotkeyAction both call this
+getgenv().ShuffleReload = doReloadShuffle
+getgenv().SpentReloadShuffle = doReloadShuffle
 
 local StarterGui = game:GetService("StarterGui")
 
