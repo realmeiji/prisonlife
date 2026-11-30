@@ -1049,10 +1049,14 @@ end)
 getgenv().SilentAimSettings = SilentAimSettings
 
 -- ===================== NOCTYRA HUB UI =====================
--- Window header logo (same pattern as Precision Hub: CreateWindow.Icon)
--- Use rbxassetid:// string so Obsidian GetCustomIcon never drops precision / type
-local HUB_ICON_ASSET_ID = "rbxassetid://126567038754930"
-local HUB_ICON_SIZE = UDim2.fromOffset(28, 28)
+-- Window header logo
+-- User asset: 126567038754930
+-- Obsidian GetCustomIcon only accepts rbxassetid:// OR rbxasset://path/with/slash —
+-- bare "rbxasset://123" fails validation and leaves Image empty. We pass rbxassetid://
+-- to CreateWindow and force-apply the ImageLabel after.
+local HUB_ICON_NUMERIC = "126567038754930"
+local HUB_ICON_ASSET_ID = "rbxassetid://" .. HUB_ICON_NUMERIC
+local HUB_ICON_SIZE = UDim2.fromOffset(30, 30)
 
 local function computeWindowSize()
     local cam = workspace.CurrentCamera
@@ -1133,36 +1137,61 @@ local function loadUI()
         ToggleKeybind = Enum.KeyCode.RightShift,
     })
 
-    -- Force header logo visible (Obsidian sometimes leaves Image empty if GetCustomIcon misses)
+    -- Force header logo visible (bypass Obsidian GetCustomIcon validation)
     task.defer(function()
         pcall(function()
+            local url = HUB_ICON_ASSET_ID -- rbxassetid://126567038754930
             local sg = Library.ScreenGui
             if not sg then return end
-            local function applyIcon(img)
-                if not img or not img:IsA("ImageLabel") then return end
-                img.Image = HUB_ICON_ASSET_ID
+
+            local function paint(img)
+                if not img or not (img:IsA("ImageLabel") or img:IsA("ImageButton")) then return end
+                img.Image = url
+                img.ImageRectOffset = Vector2.zero
+                img.ImageRectSize = Vector2.zero
                 img.ImageTransparency = 0
                 img.BackgroundTransparency = 1
                 img.ScaleType = Enum.ScaleType.Fit
                 img.Visible = true
-                if img.Size.X.Offset < 16 then
-                    img.Size = HUB_ICON_SIZE
+                img.Size = HUB_ICON_SIZE
+            end
+
+            local painted = false
+            -- 1) TitleHolder icon (Obsidian default slot)
+            for _, d in ipairs(sg:GetDescendants()) do
+                if d:IsA("ImageLabel") and d.Parent and d.Parent.Name == "TitleHolder" then
+                    paint(d)
+                    painted = true
                 end
             end
-            -- Title bar ImageLabel next to title text
-            for _, d in ipairs(sg:GetDescendants()) do
-                if d:IsA("ImageLabel") then
-                    local parent = d.Parent
-                    if parent and parent.Name == "TitleHolder" then
-                        applyIcon(d)
-                    elseif d.Image == "" or d.Image == "rbxassetid://0" then
-                        -- only touch likely header icons (small square)
-                        local sx, sy = d.Size.X.Offset, d.Size.Y.Offset
-                        if sx >= 20 and sx <= 40 and sy >= 20 and sy <= 40 then
-                            local p2 = parent and parent.Parent
-                            if p2 and (p2.Name:find("Top") or (parent and parent.Name:find("Title"))) then
-                                applyIcon(d)
-                            end
+
+            -- 2) If TitleHolder had no ImageLabel, create one
+            if not painted then
+                for _, d in ipairs(sg:GetDescendants()) do
+                    if d.Name == "TitleHolder" and d:IsA("Frame") then
+                        local img = Instance.new("ImageLabel")
+                        img.Name = "NoctyraLogo"
+                        img.BackgroundTransparency = 1
+                        img.Size = HUB_ICON_SIZE
+                        img.Image = url
+                        img.ScaleType = Enum.ScaleType.Fit
+                        img.LayoutOrder = -1
+                        img.Parent = d
+                        painted = true
+                        break
+                    end
+                end
+            end
+
+            -- 3) Last resort: any empty small ImageLabel in the top bar
+            if not painted then
+                for _, d in ipairs(sg:GetDescendants()) do
+                    if d:IsA("ImageLabel") then
+                        local sx = d.AbsoluteSize.X
+                        if sx > 0 and sx <= 48 and (d.Image == "" or d.Image == "rbxassetid://0") then
+                            paint(d)
+                            painted = true
+                            break
                         end
                     end
                 end
