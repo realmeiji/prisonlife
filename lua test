@@ -1054,7 +1054,9 @@ getgenv().SilentAimSettings = SilentAimSettings
 -- Obsidian GetCustomIcon only accepts rbxassetid:// OR rbxasset://path/with/slash —
 -- bare "rbxasset://123" fails validation and leaves Image empty. We pass rbxassetid://
 -- to CreateWindow and force-apply the ImageLabel after.
-local HUB_ICON_NUMERIC = "126567038754930"
+-- Image id (not Decal id). ImageLabels need the Image asset.
+-- Decal 126567038754930 → Image 72502221775210
+local HUB_ICON_NUMERIC = "72502221775210"
 local HUB_ICON_ASSET_ID = "rbxassetid://" .. HUB_ICON_NUMERIC
 local HUB_ICON_SIZE = UDim2.fromOffset(30, 30)
 
@@ -1140,7 +1142,7 @@ local function loadUI()
     -- Force header logo visible (bypass Obsidian GetCustomIcon validation)
     task.defer(function()
         pcall(function()
-            local url = HUB_ICON_ASSET_ID -- rbxassetid://126567038754930
+            local url = HUB_ICON_ASSET_ID -- rbxassetid://72502221775210 (image)
             local sg = Library.ScreenGui
             if not sg then return end
 
