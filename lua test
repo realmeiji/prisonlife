@@ -9,7 +9,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local LocalPlayer = Players.LocalPlayer
 
 local startupGui = Instance.new("ScreenGui")
-startupGui.Name = "SpentHubStartup"
+startupGui.Name = "NoctyraHubStartup"
 startupGui.ResetOnSpawn = false
 startupGui.IgnoreGuiInset = true
 startupGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
@@ -22,19 +22,18 @@ startupFrame.Position = UDim2.new(0.5, -150, 0, -80)
 startupFrame.BackgroundColor3 = Color3.fromRGB(15, 15, 20)
 startupFrame.BackgroundTransparency = 0.08
 startupFrame.BorderSizePixel = 0
-Instance.new("UICorner", startupFrame).CornerRadius = UDim.new(0, 10)
+Instance.new("UICorner", startupFrame).CornerRadius = UDim.new(0.2, 0)
 
 local startupStroke = Instance.new("UIStroke", startupFrame)
-startupStroke.Color = Color3.fromRGB(255, 192, 203) -- light pink outline
-startupStroke.Thickness = 1.25
-startupStroke.Transparency = 0.15
-startupStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+startupStroke.Color = Color3.fromRGB(93, 110, 182)
+startupStroke.Thickness = 1.5
+startupStroke.Transparency = 0.4
 
 local startupTitle = Instance.new("TextLabel", startupFrame)
 startupTitle.Size = UDim2.new(1, -20, 0, 26)
 startupTitle.Position = UDim2.new(0, 14, 0, 6)
 startupTitle.BackgroundTransparency = 1
-startupTitle.Text = "Starting Spent Hub..."
+startupTitle.Text = "Starting Noctyra Hub..."
 startupTitle.TextColor3 = Color3.fromRGB(255, 255, 255)
 startupTitle.Font = Enum.Font.GothamBold
 startupTitle.TextSize = 14
@@ -59,7 +58,7 @@ Instance.new("UICorner", startupBar).CornerRadius = UDim.new(1, 0)
 
 local startupFill = Instance.new("Frame", startupBar)
 startupFill.Size = UDim2.new(0, 0, 1, 0)
-startupFill.BackgroundColor3 = Color3.fromRGB(255, 182, 193)
+startupFill.BackgroundColor3 = Color3.fromRGB(93, 110, 182)
 startupFill.BorderSizePixel = 0
 Instance.new("UICorner", startupFill).CornerRadius = UDim.new(1, 0)
 
@@ -112,7 +111,7 @@ local SilentAimSettings = {
     FOVRadius = 130, FOVVisible = false, FOVCenter = false,
     ShowSilentAimTarget = false, MouseHitPrediction = false, MouseHitPredictionAmount = 0.165,
     HitChance = 100, TargetCop = true, TargetInmate = true, TargetCriminal = true,
-    ForcefieldCheck = true, TargetingMode = "Manual",
+    ForcefieldCheck = true, FriendCheck = true, TargetingMode = "Manual",
     ESP_Enabled = false, ESP_Team = false, ESP_Highlight = true, ESP_Name = true,
     ESP_Health = true, ESP_Trace = false, ESP_MaxDistance = 1500,
     ESP_HighlightColor = Color3.fromRGB(255, 182, 193),
@@ -120,16 +119,19 @@ local SilentAimSettings = {
     ESP_HPColor = Color3.fromRGB(80, 255, 100),
     ESP_TraceColor = Color3.fromRGB(255, 255, 255),
     AutoshootEnabled = false,
+    SpeedValue = 16, JumpPowerValue = 50,
     KorbloxEnabled = false, HeadlessEnabled = false,
     FastSwitchEnabled = false, FastSwitchDelay = 0.05,
-    FastSwitchList = {"M9", "Revolver", "Remington 870", "MP5", "M4A1", "M700", "AK-47"},
+    FastSwitchList = {"M9", "Revolver", "Remington 870", "MP5", "M4A1", "M700", "AK-47", "FAL"},
+    FastSwitchHotkey = Enum.KeyCode.H, NoclipPunchEnabled = false,
     RemoveFog = false,
     CustomSkybox = false,
     SkyboxName = "None",
     WorldGradient = false,
-    ReloadShuffleKey = "None", -- PC only, blank until set
+    -- blank hotkeys (user binds in UI); nil/None = unbound
     Hotkeys = {},
 }
+
 getgenv().SilentAimSettings = SilentAimSettings
 
 local Whitelist = {}
@@ -142,15 +144,15 @@ local TARGET_LOCK_COLOR = Color3.fromRGB(255, 200, 220)
 local RING_IDLE_COLOR = Color3.fromRGB(255, 255, 255)
 
 local Theme = {
-    ACCENT = Color3.fromRGB(255, 182, 193), ACCENT_LIGHT = Color3.fromRGB(255, 200, 220),
-    ACCENT_DARK = Color3.fromRGB(240, 150, 180),
+    ACCENT = Color3.fromRGB(93, 110, 182), ACCENT_LIGHT = Color3.fromRGB(130, 145, 210),
+    ACCENT_DARK = Color3.fromRGB(70, 85, 150),
     BG_MAIN = Color3.fromRGB(12, 12, 16), BG_PANEL = Color3.fromRGB(18, 18, 24),
     BG_OPT = Color3.fromRGB(28, 28, 36), BG_HOVER = Color3.fromRGB(38, 38, 48),
     BG_ACTIVE = Color3.fromRGB(48, 48, 60),
     BORDER = Color3.fromRGB(50, 50, 65), BORDER_STRONG = Color3.fromRGB(70, 70, 90),
     TEXT = Color3.fromRGB(235, 235, 245), TEXT_DIM = Color3.fromRGB(150, 150, 160),
     TEXT_STRONG = Color3.fromRGB(255, 255, 255), TEXT_MUTED = Color3.fromRGB(120, 120, 130),
-    GRADIENT_1 = Color3.fromRGB(255, 182, 193), GRADIENT_2 = Color3.fromRGB(220, 160, 200),
+    GRADIENT_1 = Color3.fromRGB(93, 110, 182), GRADIENT_2 = Color3.fromRGB(70, 85, 150),
     ICON = "S",
 }
 
@@ -165,41 +167,29 @@ local GetPartsObscuringTarget = Camera.GetPartsObscuringTarget
 local FindFirstChild = game.FindFirstChild
 local RenderStepped = RunService.RenderStepped
 local GetMouseLocation = UserInputService.GetMouseLocation
-local ValidTargetParts = { "Head", "HumanoidRootPart", "LeftArm", "RightArm", "LeftLeg", "RightLeg" }
--- R6 + R15 name maps for limbs
-local TARGET_PART_ALIASES = {
-    Head = { "Head" },
-    HumanoidRootPart = { "HumanoidRootPart" },
-    LeftArm = { "Left Arm", "LeftUpperArm", "LeftLowerArm", "LeftHand" },
-    RightArm = { "Right Arm", "RightUpperArm", "RightLowerArm", "RightHand" },
-    LeftLeg = { "Left Leg", "LeftUpperLeg", "LeftLowerLeg", "LeftFoot" },
-    RightLeg = { "Right Leg", "RightUpperLeg", "RightLowerLeg", "RightFoot" },
-}
-local function resolveTargetPart(character, partName)
-    if not character or not partName then return nil end
-    if partName == "Random" then
-        -- shuffle logical parts, pick first that exists on this character
-        local order = { unpack(ValidTargetParts) }
-        for i = #order, 2, -1 do
-            local j = math.random(1, i)
-            order[i], order[j] = order[j], order[i]
+-- Precision Hub target parts
+local RandomPartNames = {"Head", "Torso", "Left Arm", "Right Arm", "Left Leg", "Right Leg", "HumanoidRootPart"}
+local CurrentRandomPart = "HumanoidRootPart"
+local ValidTargetParts = RandomPartNames
+
+task.spawn(function()
+    while true do
+        if SilentAimSettings.TargetPart == "Random" then
+            CurrentRandomPart = RandomPartNames[math.random(1, #RandomPartNames)]
         end
-        for _, logical in ipairs(order) do
-            local p = resolveTargetPart(character, logical)
-            if p then return p end
-        end
-        return character:FindFirstChild("HumanoidRootPart") or character:FindFirstChild("Head")
+        task.wait(0.5)
     end
-    local aliases = TARGET_PART_ALIASES[partName]
-    if aliases then
-        for _, name in ipairs(aliases) do
-            local p = character:FindFirstChild(name)
-            if p then return p end
-        end
-        return nil
+end)
+
+local function getEffectiveTargetPart()
+    if SilentAimSettings.TargetPart == "Random" then
+        return CurrentRandomPart
     end
-    return character:FindFirstChild(partName)
+    return SilentAimSettings.TargetPart
 end
+
+-- MUST be declared before getRedirectedDirection (Lua upvalue order)
+local currentTarget = nil
 
 local PredictionAmount = 0.165
 
@@ -208,48 +198,15 @@ if not IS_MOBILE then
     UserInputService.MouseIconEnabled = false
 end
 
-local HAS_DRAWING = false
-pcall(function()
-    if typeof(Drawing) == "table" and typeof(Drawing.new) == "function" then
-        local ok, test = pcall(Drawing.new, "Circle")
-        if ok and test then
-            HAS_DRAWING = true
-            pcall(function() test:Remove() end)
-        end
-    end
-end)
-
 local function _mkDraw(className)
-    if HAS_DRAWING then
+    if typeof(Drawing) == "table" and typeof(Drawing.new) == "function" then
         local ok, o = pcall(Drawing.new, className)
-        if ok and o then
-            o._dummy = false
-            return o
-        end
+        if ok and o then return o end
     end
-    -- Dummy object: safe no-op so ESP/FOV never crash on weak executors
-    local d = {
-        _dummy = true,
-        Visible = false,
-        Color = Color3.new(1, 1, 1),
-        Thickness = 1,
-        Radius = 3,
-        Position = Vector2.new(),
-        NumSides = 24,
-        Filled = false,
-        Transparency = 1,
-        ZIndex = 100,
-        Size = Vector2.new(),
-        Text = "",
-        From = Vector2.new(),
-        To = Vector2.new(),
-        Font = 2,
-        Center = true,
-        Outline = true,
-        OutlineColor = Color3.new(0, 0, 0),
-    }
+    local d = { Visible = false, Color = Color3.new(1,1,1), Thickness = 1, Radius = 3,
+        Position = Vector2.new(), NumSides = 24, Filled = false, Transparency = 1, ZIndex = 100,
+        Size = Vector2.new(), Text = "", From = Vector2.new(), To = Vector2.new() }
     function d:Remove() end
-    function d:Destroy() end
     return d
 end
 
@@ -339,57 +296,10 @@ local ExpectedArguments = {
     Raycast = { ArgCountRequired = 3, Args = { "Instance", "Vector3", "Vector3", "RaycastParams" } },
 }
 
--- Per-shot hitchance. No sticky cache (old 0.15s lock made low % feel like 100% on rapid fire).
-local _rng = Random.new()
--- One roll per shot burst (shared by multi-pellet rays). Independent per-ray 30% on a
--- shotgun makes almost every click land at least once — that felt like 100%.
-local _shotRollExpire, _shotRollResult = 0, false
-local SHOT_ROLL_WINDOW = 0.045
-
-local function getEffectiveHitChance()
-    local base = tonumber(SilentAimSettings.HitChance) or 100
-    if base >= 100 then return 100 end
-    if base <= 0 then return 0 end
-    -- distance falloff: far shots must miss more often (legit-looking)
-    local tgt = currentTarget
-    local char = LocalPlayer.Character
-    local myHRP = char and char:FindFirstChild("HumanoidRootPart")
-    local their = tgt and tgt.Parent and (tgt.Parent:FindFirstChild("HumanoidRootPart") or tgt)
-    if myHRP and their and their:IsA("BasePart") then
-        local dist = (their.Position - myHRP.Position).Magnitude
-        -- 0–60 studs: full slider · 60–250: scales down · 250+: ~30% of slider
-        if dist > 60 then
-            local t = math.clamp((dist - 60) / 190, 0, 1)
-            base = base * (1 - t * 0.70)
-        end
-    end
-    return math.clamp(base, 0, 100)
-end
-
 local function CalculateChance(Percentage)
-    local now = tick()
-    -- reuse same decision for every ray in this shot (pellets / multi-casts)
-    if now < _shotRollExpire then
-        return _shotRollResult
-    end
-    local pct = Percentage
-    if pct == nil then
-        pct = getEffectiveHitChance()
-    else
-        pct = tonumber(pct) or 100
-        -- still apply range falloff when caller passes raw HitChance
-        local eff = getEffectiveHitChance()
-        if eff < pct then pct = eff end
-    end
-    if pct >= 100 then
-        _shotRollResult = true
-    elseif pct <= 0 then
-        _shotRollResult = false
-    else
-        _shotRollResult = _rng:NextNumber(0, 100) < pct
-    end
-    _shotRollExpire = now + SHOT_ROLL_WINDOW
-    return _shotRollResult
+    Percentage = math.floor(Percentage)
+    local chance = math.floor(Random.new().NextNumber(Random.new(), 0, 1) * 100) / 100
+    return chance <= Percentage / 100
 end
 
 local function getPositionOnScreen(Vector)
@@ -408,6 +318,56 @@ local function ValidateArguments(Args, RayMethod)
 end
 
 local function getDirection(Origin, Position) return (Position - Origin).Unit * 1000 end
+
+-- Precision Hub hitchance + spread, connected to Spent silent aim redirect
+-- CalculateChance is Precision; redirect always aims currentTarget with part-size spread
+local function getSpreadDirection(Origin, OriginalDirection, HitPart)
+    if typeof(HitPart) ~= "Instance" or not HitPart.Parent then
+        if typeof(OriginalDirection) == "Vector3" then
+            return OriginalDirection
+        end
+        return getDirection(Origin, Origin + Vector3.new(0, 0, -1))
+    end
+
+    local OriginalDistance = 1000
+    if typeof(OriginalDirection) == "Vector3" and OriginalDirection.Magnitude > 0 then
+        OriginalDistance = OriginalDirection.Magnitude
+    else
+        local toHit = (HitPart.Position - Origin).Magnitude
+        if toHit > 0 then OriginalDistance = toHit end
+    end
+
+    local PartSize = HitPart.Size
+    local SpreadX = (math.random() - 0.5) * (PartSize.X + 2) * 0.2
+    local SpreadY = (math.random() - 0.5) * (PartSize.Y + 2) * 0.2
+    local SpreadZ = (math.random() - 0.5) * (PartSize.Z + 2) * 0.2
+
+    local RandomOffset = Vector3.new(SpreadX, SpreadY, SpreadZ)
+    if RandomOffset.Magnitude == 0 then
+        RandomOffset = Vector3.new(0.1, 0.1, 0.1)
+    end
+
+    local TargetPosition = HitPart.Position + RandomOffset
+    local NewDirection = TargetPosition - Origin
+    local NewDistance = NewDirection.Magnitude
+
+    if NewDistance == 0 then
+        if typeof(OriginalDirection) == "Vector3" and OriginalDirection.Magnitude > 0 then
+            return OriginalDirection
+        end
+        return getDirection(Origin, HitPart.Position)
+    end
+
+    return NewDirection.Unit * math.max(OriginalDistance, NewDistance)
+end
+
+local function getRedirectedDirection(Origin, OriginalDirection)
+    local hit = currentTarget
+    if hit and hit.Parent then
+        return getSpreadDirection(Origin, OriginalDirection, hit)
+    end
+    return nil
+end
 local function getCenter()
     local vp = Camera.ViewportSize
     return Vector2.new(vp.X / 2, vp.Y / 2)
@@ -477,14 +437,21 @@ local function matchesTeam(Player)
     return true
 end
 
-local currentTarget = nil
 local function getClosestPlayer()
     if not SilentAimSettings.TargetPart then return end
-    local Closest, DistanceToMouse
+    local Closest = nil
+    local shortest = math.huge
     local origin = getAimOrigin()
+    local fov = SilentAimSettings.FOVRadius or 2000
     for _, Player in next, GetPlayers(Players) do
         if Player == LocalPlayer then continue end
         if isWhitelisted(Player) then continue end
+        if SilentAimSettings.FriendCheck then
+            local okFriend, isFriend = pcall(function()
+                return LocalPlayer:IsFriendsWith(Player.UserId)
+            end)
+            if okFriend and isFriend then continue end
+        end
         if SilentAimSettings.TeamCheck and Player.Team == LocalPlayer.Team then continue end
         if not matchesTeam(Player) then continue end
         if SilentAimSettings.ForcefieldCheck and HasForcefield(Player) then continue end
@@ -495,14 +462,15 @@ local function getClosestPlayer()
         local HumanoidRootPart = FindFirstChild(Character, "HumanoidRootPart")
         local Humanoid = FindFirstChild(Character, "Humanoid")
         if not HumanoidRootPart or not Humanoid or Humanoid.Health <= 0 then continue end
-        local ScreenPosition, OnScreen = getPositionOnScreen(HumanoidRootPart.Position)
+        -- Precision: resolve effective part name (Random rotates on its own timer)
+        local partInstance = FindFirstChild(Character, getEffectiveTargetPart()) or HumanoidRootPart
+        if not partInstance then continue end
+        local ScreenPosition, OnScreen = getPositionOnScreen(partInstance.Position)
         if not OnScreen then continue end
         local Distance = (origin - ScreenPosition).Magnitude
-        if Distance <= (DistanceToMouse or SilentAimSettings.FOVRadius or 2000) then
-            local partInstance = resolveTargetPart(Character, SilentAimSettings.TargetPart)
-            if not partInstance then continue end
+        if Distance <= fov and Distance < shortest then
             Closest = partInstance
-            DistanceToMouse = Distance
+            shortest = Distance
         end
     end
     return Closest
@@ -659,8 +627,6 @@ RunService.Heartbeat:Connect(function()
     if not shootRemote then return end
     if not SilentAimSettings.Enabled or not SilentAimSettings.AutoshootEnabled then return end
     if not currentTarget or not currentTarget.Parent then return end
-    -- hitchance gate (same roll as silent aim)
-    if not CalculateChance(SilentAimSettings.HitChance) then return end
     local char = LocalPlayer.Character
     local myHumanoid = char and char:FindFirstChildOfClass("Humanoid")
     if not myHumanoid or myHumanoid.Health <= 0 then return end
@@ -719,31 +685,6 @@ pcall(function()
     end
 end)
 
-local noclipActive = false
-local noclipConn = nil
-local function noclipStep()
-    if not noclipActive then return end
-    local char = LocalPlayer.Character
-    if not char then return end
-    for _, part in ipairs(char:GetDescendants()) do
-        if part:IsA("BasePart") and part.CanCollide then part.CanCollide = false end
-    end
-end
-local function stopNoclip()
-    noclipActive = false
-    if noclipConn then noclipConn:Disconnect() noclipConn = nil end
-    local char = LocalPlayer.Character
-    if char then
-        local hrp = char:FindFirstChild("HumanoidRootPart")
-        if hrp then hrp.CanCollide = false end
-    end
-end
-local function startNoclip()
-    if noclipActive then return end
-    noclipActive = true
-    noclipConn = RunService.Stepped:Connect(noclipStep)
-end
-
 local noclipPunchActive = false
 local noclipPunchConn = nil
 local function stopNoclipPunch()
@@ -775,95 +716,6 @@ local function applyJumpPower(v)
     local hum = char and char:FindFirstChildOfClass("Humanoid")
     if hum then hum.UseJumpPower = true hum.JumpPower = v end
 end
-
-local InvisibleRealCFrame = nil
-local InvisibleAnimationTrack = nil
-local InvisibleRenderKey = "SpentHubInvisibleRender"
-local InvisibleOriginalTransparency = {}
-local InvisibleOriginalCanCollide = {}
-
-local function loadInvisibleAnimation(character)
-    local humanoid = character:FindFirstChildOfClass("Humanoid")
-    if not humanoid then return nil end
-    local animator = humanoid:FindFirstChildOfClass("Animator")
-    if not animator then return nil end
-    local isR15 = humanoid.RigType == Enum.HumanoidRigType.R15
-    local animation = Instance.new("Animation")
-    animation.AnimationId = isR15 and "rbxassetid://18665825805" or "rbxassetid://215384594"
-    local track = animator:LoadAnimation(animation)
-    track.Priority = Enum.AnimationPriority.Action4
-    track:Play(0, 0.001, 0)
-    animation:Destroy()
-    task.delay(0, function() track.TimePosition = isR15 and 1.95 or 0.4 end)
-    return track
-end
-
-local function stopInvisible()
-    pcall(function() RunService:UnbindFromRenderStep(InvisibleRenderKey) end)
-    if InvisibleAnimationTrack then InvisibleAnimationTrack:Stop() InvisibleAnimationTrack:Destroy() InvisibleAnimationTrack = nil end
-    local character = LocalPlayer.Character
-    local rootPart = character and character:FindFirstChild("HumanoidRootPart")
-    if rootPart and InvisibleRealCFrame then
-        rootPart.CFrame = InvisibleRealCFrame
-        local currentVelocity = rootPart.AssemblyLinearVelocity
-        rootPart.AssemblyLinearVelocity = Vector3.new(currentVelocity.X, 0, currentVelocity.Z)
-    end
-    InvisibleRealCFrame = nil
-    if character then
-        for _, part in ipairs(character:GetDescendants()) do
-            if part:IsA("BasePart") and part ~= rootPart then
-                if InvisibleOriginalTransparency[part] ~= nil then part.Transparency = InvisibleOriginalTransparency[part] end
-                if InvisibleOriginalCanCollide[part] ~= nil then part.CanCollide = InvisibleOriginalCanCollide[part] end
-            end
-        end
-        if rootPart then rootPart.Transparency = 0 end
-    end
-    table.clear(InvisibleOriginalTransparency)
-    table.clear(InvisibleOriginalCanCollide)
-end
-
-local function startInvisible()
-    local character = LocalPlayer.Character
-    if not character then return end
-    local humanoid = character:FindFirstChildOfClass("Humanoid")
-    local rootPart = character:FindFirstChild("HumanoidRootPart")
-    if not humanoid or not rootPart then return end
-    InvisibleAnimationTrack = loadInvisibleAnimation(character)
-    InvisibleRealCFrame = nil
-    table.clear(InvisibleOriginalTransparency)
-    table.clear(InvisibleOriginalCanCollide)
-    for _, part in ipairs(character:GetDescendants()) do
-        if part:IsA("BasePart") and part ~= rootPart then
-            InvisibleOriginalTransparency[part] = part.Transparency
-            InvisibleOriginalCanCollide[part] = part.CanCollide
-            part.Transparency = 0.5
-            part.CanCollide = false
-        end
-    end
-    rootPart.Transparency = 1
-    pcall(function() RunService:UnbindFromRenderStep(InvisibleRenderKey) end)
-    RunService:BindToRenderStep(InvisibleRenderKey, Enum.RenderPriority.Camera.Value - 1, function()
-        if SilentAimSettings.InvisibleEnabled and InvisibleRealCFrame and rootPart.Parent then
-            rootPart.CFrame = InvisibleRealCFrame
-            if InvisibleAnimationTrack then InvisibleAnimationTrack:AdjustWeight(0.001) end
-        end
-    end)
-end
-
-RunService.Heartbeat:Connect(function()
-    if not SilentAimSettings.InvisibleEnabled then return end
-    local character = LocalPlayer.Character
-    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-    local rootPart = character and character:FindFirstChild("HumanoidRootPart")
-    if not humanoid or not rootPart then return end
-    local isR15 = humanoid.RigType == Enum.HumanoidRigType.R15
-    local dropOffset = humanoid.HipHeight + (rootPart.Size.Y / 2) - 1
-    InvisibleRealCFrame = rootPart.CFrame
-    rootPart.CFrame = (rootPart.CFrame - Vector3.new(0, dropOffset, 0)) * CFrame.Angles(math.rad(isR15 and 180 or 90), 0, 0)
-    local currentVelocity = rootPart.AssemblyLinearVelocity
-    rootPart.AssemblyLinearVelocity = Vector3.new(currentVelocity.X, 0, currentVelocity.Z)
-    if InvisibleAnimationTrack then InvisibleAnimationTrack:AdjustWeight(100) end
-end)
 
 local KorbloxMeshId = "rbxassetid://101851696"
 local KorbloxTextureId = "rbxassetid://101851254"
@@ -901,8 +753,6 @@ end
 
 LocalPlayer.CharacterAdded:Connect(function(char)
     task.wait(1)
-    -- noclip removed
-    -- invisible removed
     if SilentAimSettings.HeadlessEnabled then applyHeadless(char) end
     if SilentAimSettings.KorbloxEnabled then applyKorblox(char) end
     task.wait(0.1)
@@ -915,62 +765,21 @@ end)
 -- ===================== NOTIFY =====================
 local Library = nil
 local function notify(text, color)
-    text = tostring(text)
     pcall(function()
         if Library and Library.Notify then
-            Library:Notify({ Title = "SPENT HUB", Description = text, Time = 3 })
+            Library:Notify({ Title = "NOCTYRA HUB", Description = tostring(text), Time = 3 })
         end
     end)
-    print("[SPENT HUB]", text)
+    print("[NOCTYRA HUB]", text)
 end
 
--- ===================== SPENT HUB EXTRA FEATURES =====================
+-- ===================== NOCTYRA HUB EXTRA FEATURES =====================
 local Lighting = game:GetService("Lighting")
 local Debris = game:GetService("Debris")
 
--- Skybox / fog / gradient (kept)
-local Skyboxes = {
-    None = nil,
-    Nebula = {
-        SkyboxBk = "rbxassetid://159454299", SkyboxDn = "rbxassetid://159454296",
-        SkyboxFt = "rbxassetid://159454293", SkyboxLf = "rbxassetid://159454286",
-        SkyboxRt = "rbxassetid://159454300", SkyboxUp = "rbxassetid://159454288",
-    },
-}
-local currentSky = nil
-local function applySkybox()
-    if currentSky then pcall(function() currentSky:Destroy() end) currentSky = nil end
-    if not SilentAimSettings.CustomSkybox then return end
-    local data = Skyboxes[SilentAimSettings.SkyboxName]
-    if not data then return end
-    local sky = Instance.new("Sky")
-    for k, v in pairs(data) do sky[k] = v end
-    sky.Parent = Lighting
-    currentSky = sky
-end
-local function applyFog()
-    if SilentAimSettings.RemoveFog then
-        Lighting.FogEnd = 1e5
-        Lighting.FogStart = 1e5
-    end
-end
-local gradObj = nil
-local function applyWorldGradient()
-    if gradObj then pcall(function() gradObj:Destroy() end) gradObj = nil end
-    if not SilentAimSettings.WorldGradient then return end
-    local cc = Instance.new("ColorCorrectionEffect")
-    cc.TintColor = Color3.fromRGB(255, 200, 220)
-    cc.Saturation = 0.1
-    cc.Parent = Lighting
-    gradObj = cc
-end
-task.spawn(function()
-    while task.wait(1) do
-        if SilentAimSettings.RemoveFog then applyFog() end
-    end
-end)
-
--- Reload Shuffle (PC only) — equip each gun + refill + preserve/stack reload sounds within 0.3s
+-- ===================== SHUFFLE RELOAD =====================
+-- From Spent reload-shuffle build: equip each gun + refill + preserve/stack reload SFX
+-- PC only · hotkey only (no toggle) · 0.1s step between guns so sounds stack
 local RELOAD_SHUFFLE_GUNS = { "M9", "Revolver", "Remington 870", "MP5", "M4A1", "M700", "AK-47", "FAL", "Taser" }
 local reloadShuffleBusy = false
 local SoundService = game:GetService("SoundService")
@@ -1029,7 +838,7 @@ local function playPreservedReloadSounds(tool)
         if not snd or not snd:IsA("Sound") then return end
         pcall(function()
             local c = snd:Clone()
-            c.Name = "SpentReloadPreserve"
+            c.Name = "NoctyraReloadPreserve"
             c.Looped = false
             c.Parent = workspace.CurrentCamera or workspace
             c:Play()
@@ -1045,7 +854,6 @@ local function playPreservedReloadSounds(tool)
                 end
             end
         end
-        -- also fire original briefly so game scripts hear it
         for _, d in ipairs(tool:GetDescendants()) do
             if d:IsA("Sound") then
                 local n = d.Name:lower()
@@ -1055,7 +863,6 @@ local function playPreservedReloadSounds(tool)
             end
         end
     end)
-    -- animation if present on character
     pcall(function()
         local char = LocalPlayer.Character
         local hum = char and char:FindFirstChildOfClass("Humanoid")
@@ -1116,7 +923,10 @@ local function collectGuns()
 end
 
 local function doReloadShuffle()
-    if IS_MOBILE then return end
+    if IS_MOBILE then
+        notify("Shuffle Reload is PC only")
+        return
+    end
     if reloadShuffleBusy then return end
     reloadShuffleBusy = true
 
@@ -1141,45 +951,93 @@ local function doReloadShuffle()
     local step = 0.1
 
     task.spawn(function()
-        local last = nil
-        for i, tool in ipairs(guns) do
+        for _, tool in ipairs(guns) do
             if not tool.Parent then continue end
-            -- equip so game reload path / sounds arm
             pcall(function()
                 if hum then hum:EquipTool(tool) end
             end)
             refillTool(tool)
             playPreservedReloadSounds(tool)
-            last = tool
             task.wait(step)
         end
-        -- final pass refill all
         for _, tool in ipairs(collectGuns()) do
             refillTool(tool)
         end
         reloadShuffleBusy = false
-        notify("Reload Shuffle · " .. tostring(n) .. " guns")
+        notify("Shuffle Reload · " .. tostring(n) .. " guns")
     end)
 end
+
+-- UI KeyPicker + registerHotkeyAction both call this
+getgenv().ShuffleReload = doReloadShuffle
 getgenv().SpentReloadShuffle = doReloadShuffle
 
--- Hotkey system
+local StarterGui = game:GetService("StarterGui")
+
+-- Simple teleports (Prison Life common)
+local function tpTo(cf)
+    local hrp = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+    if hrp then hrp.CFrame = cf end
+end
+getgenv().NoctyraTeleports = {
+    CriminalBase = function() tpTo(CFrame.new(-920, 95, 2138)) end,
+    Yard = function() tpTo(CFrame.new(791, 98, 2490)) end,
+    Cafeteria = function() tpTo(CFrame.new(918, 99, 2434)) end,
+    Gate = function() tpTo(CFrame.new(763, 99, 2472)) end,
+    Armory = function() tpTo(CFrame.new(835, 99, 2313)) end,
+}
+
+-- Skybox / fog / gradient
+local Skyboxes = {
+    None = nil,
+    Nebula = {
+        SkyboxBk = "rbxassetid://159454299", SkyboxDn = "rbxassetid://159454296",
+        SkyboxFt = "rbxassetid://159454293", SkyboxLf = "rbxassetid://159454286",
+        SkyboxRt = "rbxassetid://159454300", SkyboxUp = "rbxassetid://159454288",
+    },
+}
+local currentSky = nil
+local function applySkybox()
+    if currentSky then pcall(function() currentSky:Destroy() end) currentSky = nil end
+    if not SilentAimSettings.CustomSkybox then return end
+    local data = Skyboxes[SilentAimSettings.SkyboxName]
+    if not data then return end
+    local sky = Instance.new("Sky")
+    for k, v in pairs(data) do sky[k] = v end
+    sky.Parent = Lighting
+    currentSky = sky
+end
+local function applyFog()
+    if SilentAimSettings.RemoveFog then
+        Lighting.FogEnd = 1e5
+        Lighting.FogStart = 1e5
+    end
+end
+local gradObj = nil
+local function applyWorldGradient()
+    if gradObj then pcall(function() gradObj:Destroy() end) gradObj = nil end
+    if not SilentAimSettings.WorldGradient then return end
+    local cc = Instance.new("ColorCorrectionEffect")
+    cc.TintColor = Color3.fromRGB(255, 200, 220)
+    cc.Saturation = 0.1
+    cc.Parent = Lighting
+    gradObj = cc
+end
+task.spawn(function()
+    while task.wait(1) do
+        if SilentAimSettings.RemoveFog then applyFog() end
+    end
+end)
+
+-- Hotkey system: blank by default, toggle name -> KeyCode name string
 SilentAimSettings.Hotkeys = SilentAimSettings.Hotkeys or {}
 local hotkeyActions = {}
 local function registerHotkeyAction(id, fn)
     hotkeyActions[id] = fn
 end
 UserInputService.InputBegan:Connect(function(input, processed)
-    if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
-    if IS_MOBILE then return end
+    if processed or input.UserInputType ~= Enum.UserInputType.Keyboard then return end
     local name = input.KeyCode.Name
-    -- Reload Shuffle: ignore processed so chat/game can't swallow the bind
-    local rs = SilentAimSettings.ReloadShuffleKey
-    if rs and rs ~= "" and rs ~= "None" and name == rs then
-        doReloadShuffle()
-        return
-    end
-    if processed then return end
     for id, keyName in pairs(SilentAimSettings.Hotkeys) do
         if keyName and keyName ~= "" and keyName ~= "None" and keyName == name then
             local fn = hotkeyActions[id]
@@ -1190,8 +1048,11 @@ end)
 
 getgenv().SilentAimSettings = SilentAimSettings
 
--- ===================== SPENT HUB UI =====================
-local HUB_ICON_ASSET_ID = 72635810815367
+-- ===================== NOCTYRA HUB UI =====================
+-- Window header logo (same pattern as Precision Hub: CreateWindow.Icon)
+-- Use rbxassetid:// string so Obsidian GetCustomIcon never drops precision / type
+local HUB_ICON_ASSET_ID = "rbxassetid://126567038754930"
+local HUB_ICON_SIZE = UDim2.fromOffset(28, 28)
 
 local function computeWindowSize()
     local cam = workspace.CurrentCamera
@@ -1205,622 +1066,903 @@ local function computeWindowSize()
 end
 
 local function loadUI()
-    -- ============================================================
-    -- Obsidian UI — https://raw.githubusercontent.com/deividcomsono/Obsidian/main/Library.lua
-    -- ============================================================
-    local repo = "https://raw.githubusercontent.com/deividcomsono/Obsidian/main/"
-    local Library
-    local ok, err = pcall(function()
-        Library = loadstring(game:HttpGet(repo .. "Library.lua"))()
+    local repo = "https://raw.githubusercontent.com/majeskooooo/Obsidian/main/"
+    local ok, Lib = pcall(function()
+        return loadstring(game:HttpGet(repo .. "Library.lua"))()
     end)
-    if not ok or not Library then
-        ok, err = pcall(function()
-            Library = loadstring(game:HttpGet("https://raw.githubusercontent.com/deividcomsono/Obsidian/refs/heads/main/Library.lua"))()
-        end)
-    end
-    if not ok or not Library then
-        warn("[SPENT HUB] Obsidian failed:", err)
+    if not ok or not Lib then
+        warn("[NOCTYRA HUB] UI library load failed")
         return nil
     end
-
+    Library = Lib
     getgenv().Library = Library
-    pcall(function()
-        local ThemeManager = loadstring(game:HttpGet(repo .. "addons/ThemeManager.lua"))()
-        local SaveManager = loadstring(game:HttpGet(repo .. "addons/SaveManager.lua"))()
-        if ThemeManager and ThemeManager.SetLibrary then ThemeManager:SetLibrary(Library) end
-        if SaveManager and SaveManager.SetLibrary then SaveManager:SetLibrary(Library) end
-    end)
+    pcall(function() loadstring(game:HttpGet(repo .. "addons/ThemeManager.lua"))() end)
+    pcall(function() loadstring(game:HttpGet(repo .. "addons/SaveManager.lua"))() end)
 
+    -- Lucide icon module: majesko fork's default URL 404s, so load known working sources
+    -- Keep sidebar compact = icon-only (no "Icon + Tab Name" labels)
     pcall(function()
-        Library.ForceCheckbox = false
-        Library.ShowToggleFrameInKeybinds = true
-    end)
-
-    pcall(function()
-        if Library.Scheme then
-            Library.Scheme.AccentColor = Color3.fromRGB(255, 182, 193)
-            Library.Scheme.BackgroundColor = Color3.fromRGB(12, 12, 16)
-            Library.Scheme.MainColor = Color3.fromRGB(18, 18, 24)
-            Library.Scheme.OutlineColor = Color3.fromRGB(255, 192, 203)
-            if Library.UpdateColorsUsingRegistry then
-                Library:UpdateColorsUsingRegistry()
+        local iconUrls = {
+            "https://raw.githubusercontent.com/deividcomsono/lucide-roblox-direct/refs/heads/main/source.lua",
+            "https://raw.githubusercontent.com/notpoiu/lucide-roblox-direct/refs/heads/main/source.lua",
+            "https://raw.githubusercontent.com/notpoiu/Molto/refs/heads/main/source.lua",
+            "https://raw.githubusercontent.com/mstudio45/lucide-roblox-direct/refs/heads/main/source.lua",
+        }
+        local mod = nil
+        for _, url in ipairs(iconUrls) do
+            local ok, res = pcall(function()
+                local body = game:HttpGet(url)
+                if not body or #body < 100 then error("empty") end
+                local chunk = loadstring(body)
+                if not chunk then error("compile") end
+                return chunk()
+            end)
+            if ok and res and (res.GetAsset or (type(res) == "table" and res.GetAsset)) then
+                mod = res
+                break
             end
         end
+        if mod and Library.SetIconModule then
+            if mod.SetProvider then pcall(function() mod:SetProvider("lucide") end) end
+            Library:SetIconModule(mod)
+        end
     end)
 
-    local winW, winH = 820, 520
-    do
-        local a, b = computeWindowSize()
-        if typeof(a) == "number" and typeof(b) == "number" then
-            winW, winH = a, b
-        end
-    end
+    Library.Scheme.AccentColor = Color3.fromRGB(93, 110, 182)
+    Library.Scheme.BackgroundColor = Color3.fromRGB(10, 13, 18)
+    Library.Scheme.MainColor = Color3.fromRGB(18, 22, 30)
+    Library.Scheme.OutlineColor = Color3.fromRGB(28, 34, 44)
 
-    local cornerR = math.floor(math.min(winW, winH) * 0.12) -- GUI only; not startup / notifs
-
+    local winW, winH = computeWindowSize()
     local Window = Library:CreateWindow({
-        Title = "SPENT HUB",
-        Footer = "V1 · made by spent",
-        Icon = HUB_ICON_ASSET_ID, -- rbxassetid://72635810815367
+        Title = "NOCTYRA HUB",
+        Footer = "NOCTYRA HUB",
+        FooterLeft = "V1",
+        FooterRight = "noctyra",
+        Icon = HUB_ICON_ASSET_ID,
+        IconSize = HUB_ICON_SIZE,
         NotifySide = "Right",
         ShowCustomCursor = false,
-        Center = true,
-        AutoShow = true,
-        Resizable = true,
         Size = UDim2.fromOffset(winW, winH),
-        CornerRadius = cornerR,
+        Center = true,
+        Resizable = true,
+        SidebarCompacted = true,
+        ShowMobileButtons = true,
+        CornerRadius = 10,
+        Font = Enum.Font.Gotham,
+        ToggleKeybind = Enum.KeyCode.RightShift,
     })
 
-    -- force 12% corner on main chrome only (never touch notification / startup)
+    -- Force header logo visible (Obsidian sometimes leaves Image empty if GetCustomIcon misses)
     task.defer(function()
         pcall(function()
-            local function isNotif(obj)
-                if not obj then return false end
-                local n = string.lower(obj.Name or "")
-                if n:find("notif") or n:find("toast") or n:find("startup") then return true end
-                local p = obj.Parent
-                while p do
-                    local pn = string.lower(p.Name or "")
-                    if pn:find("notif") or pn:find("toast") or pn:find("startup") then return true end
-                    p = p.Parent
-                end
-                return false
-            end
-            local roots = {}
-            for _, key in ipairs({ "WindowContainer", "MainFrame", "Outer", "Holder", "Window" }) do
-                local r = Library[key]
-                if r and typeof(r) == "Instance" then table.insert(roots, r) end
-            end
-            if Library.ScreenGui then
-                for _, ch in ipairs(Library.ScreenGui:GetChildren()) do
-                    if ch:IsA("Frame") and not isNotif(ch) then
-                        table.insert(roots, ch)
-                    end
+            local sg = Library.ScreenGui
+            if not sg then return end
+            local function applyIcon(img)
+                if not img or not img:IsA("ImageLabel") then return end
+                img.Image = HUB_ICON_ASSET_ID
+                img.ImageTransparency = 0
+                img.BackgroundTransparency = 1
+                img.ScaleType = Enum.ScaleType.Fit
+                img.Visible = true
+                if img.Size.X.Offset < 16 then
+                    img.Size = HUB_ICON_SIZE
                 end
             end
-            for _, root in ipairs(roots) do
-                if isNotif(root) then continue end
-                pcall(function()
-                    root.ClipsDescendants = true
-                    local c = root:FindFirstChildOfClass("UICorner")
-                    if not c then
-                        c = Instance.new("UICorner")
-                        c.Parent = root
+            -- Title bar ImageLabel next to title text
+            for _, d in ipairs(sg:GetDescendants()) do
+                if d:IsA("ImageLabel") then
+                    local parent = d.Parent
+                    if parent and parent.Name == "TitleHolder" then
+                        applyIcon(d)
+                    elseif d.Image == "" or d.Image == "rbxassetid://0" then
+                        -- only touch likely header icons (small square)
+                        local sx, sy = d.Size.X.Offset, d.Size.Y.Offset
+                        if sx >= 20 and sx <= 40 and sy >= 20 and sy <= 40 then
+                            local p2 = parent and parent.Parent
+                            if p2 and (p2.Name:find("Top") or (parent and parent.Name:find("Title"))) then
+                                applyIcon(d)
+                            end
+                        end
                     end
-                    c.CornerRadius = UDim.new(0, cornerR)
-                end)
+                end
             end
         end)
     end)
 
-    local Tabs = {
-        Main = Window:AddTab("Main", "target"),
-        Player = Window:AddTab("Player", "user"),
-        Visuals = Window:AddTab("Visuals", "eye"),
-        World = Window:AddTab("World", "globe"),
-        Info = Window:AddTab("Info", "info"),
-        Settings = Window:AddTab("Settings", "settings"),
-    }
-
-    local function safeToggle(group, idx, text, default, onChange)
-        local t = group:AddToggle(idx, {
-            Text = text,
-            Default = default == true,
-            Callback = function(v)
-                if onChange then
-                    pcall(onChange, v)
-                end
-            end,
-        })
-        return t
-    end
-
-    local function safeToggleHK(group, idx, text, default, onChange, hotkeyId)
-        local tog = safeToggle(group, idx, text, default, onChange)
-        if not tog then return nil end
-        SilentAimSettings.Hotkeys = SilentAimSettings.Hotkeys or {}
-        if SilentAimSettings.Hotkeys[hotkeyId] == nil then
-            SilentAimSettings.Hotkeys[hotkeyId] = "None"
-        end
-        -- Prefer Toggle:AddKeyPicker; fall back to Label:AddKeyPicker
-        local attached = false
+    -- Footer layout: left V1 · middle NOCTYRA HUB (bold) · right noctyra
+    task.defer(function()
         pcall(function()
-            if tog.AddKeyPicker then
-                tog:AddKeyPicker(idx .. "_HK", {
-                    Text = "Key",
-                    Default = (SilentAimSettings.Hotkeys[hotkeyId] ~= "None" and SilentAimSettings.Hotkeys[hotkeyId]) or "None",
-                    Mode = "Toggle",
-                    SyncToggleState = false,
-                    ChangedCallback = function(key)
-                        local name = typeof(key) == "EnumItem" and key.Name or tostring(key or "None")
-                        if name == "" or name == "nil" then name = "None" end
-                        SilentAimSettings.Hotkeys[hotkeyId] = name
-                        registerHotkeyAction(hotkeyId, function()
-                            if hotkeyId == "SilentAim" then
-                                SilentAimSettings.Enabled = not SilentAimSettings.Enabled
-                                pcall(function()
-                                    local t = Library.Toggles and Library.Toggles[idx]
-                                    if t and t.SetValue then t:SetValue(SilentAimSettings.Enabled) end
-                                end)
-                                notify("Silent Aim " .. (SilentAimSettings.Enabled and "on" or "off"))
-                            elseif hotkeyId == "Autoshoot" then
-                                SilentAimSettings.AutoshootEnabled = not SilentAimSettings.AutoshootEnabled
-                                pcall(function()
-                                    local t = Library.Toggles and Library.Toggles[idx]
-                                    if t and t.SetValue then t:SetValue(SilentAimSettings.AutoshootEnabled) end
-                                end)
-                                notify("Autoshoot " .. (SilentAimSettings.AutoshootEnabled and "on" or "off"))
-                            elseif hotkeyId == "FastSwitch" then
-                                SilentAimSettings.FastSwitchEnabled = not SilentAimSettings.FastSwitchEnabled
-                                if SilentAimSettings.FastSwitchEnabled then startFastSwitch() else stopFastSwitch() end
-                                pcall(function()
-                                    local t = Library.Toggles and Library.Toggles[idx]
-                                    if t and t.SetValue then t:SetValue(SilentAimSettings.FastSwitchEnabled) end
-                                end)
-                                pcall(function()
-                                    if getgenv().SpentFastSwitchMobilePaint then getgenv().SpentFastSwitchMobilePaint() end
-                                end)
-                                notify("Fast Switch " .. (SilentAimSettings.FastSwitchEnabled and "on" or "off"))
-                            elseif hotkeyId == "ESP" then
-                                SilentAimSettings.ESP_Enabled = not SilentAimSettings.ESP_Enabled
-                                pcall(function()
-                                    local t = Library.Toggles and Library.Toggles[idx]
-                                    if t and t.SetValue then t:SetValue(SilentAimSettings.ESP_Enabled) end
-                                end)
-                                notify("ESP " .. (SilentAimSettings.ESP_Enabled and "on" or "off"))
-                            end
-                        end)
-                    end,
-                })
-                attached = true
+            local sg = Library.ScreenGui
+            if not sg then return end
+            for _, d in ipairs(sg:GetDescendants()) do
+                if not d:IsA("TextLabel") then continue end
+                local txt = d.Text
+                if txt == "NOCTYRA HUB" or txt == "NOCTYRA HUB " then
+                    d.Font = Enum.Font.GothamBold
+                    d.Text = "NOCTYRA HUB"
+                elseif txt == "V1" then
+                    d.Font = Enum.Font.GothamMedium
+                elseif txt == "noctyra" then
+                    d.Font = Enum.Font.Gotham
+                end
             end
         end)
-        if not attached then
-            pcall(function()
-                group:AddLabel(text .. " Key"):AddKeyPicker(idx .. "_HK", {
-                    Text = "Key",
-                    Default = "None",
-                    Mode = "Toggle",
-                    ChangedCallback = function(key)
-                        local name = typeof(key) == "EnumItem" and key.Name or tostring(key or "None")
-                        if name == "" or name == "nil" then name = "None" end
-                        SilentAimSettings.Hotkeys[hotkeyId] = name
-                    end,
-                })
+    end)
+
+
+    if workspace.CurrentCamera then
+        workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(function()
+            task.defer(function()
+                local w, h = computeWindowSize()
+                local c = Library.WindowContainer
+                if c and c:IsA("GuiObject") then
+                    local mw = math.floor(workspace.CurrentCamera.ViewportSize.X * 0.96)
+                    local mh = math.floor(workspace.CurrentCamera.ViewportSize.Y * 0.82)
+                    if c.AbsoluteSize.X > mw or c.AbsoluteSize.Y > mh then
+                        pcall(function() c.Size = UDim2.fromOffset(math.min(c.AbsoluteSize.X, mw), math.min(c.AbsoluteSize.Y, mh)) end)
+                    end
+                end
+            end)
+        end)
+    end
+
+    local function setAccent(c)
+        if typeof(c) ~= "Color3" then return end
+        Library.Scheme.AccentColor = c
+        Library.Scheme.OutlineColor = Color3.new(
+            math.clamp(c.R * 0.25 + 0.08, 0, 1),
+            math.clamp(c.G * 0.25 + 0.08, 0, 1),
+            math.clamp(c.B * 0.25 + 0.08, 0, 1)
+        )
+        pcall(function() if Theme then Theme.ACCENT = c end end)
+        pcall(function() if mouse_box then mouse_box.Color = c end end)
+        SilentAimSettings.ESP_HighlightColor = c
+        pcall(function()
+            if Library.UpdateColorsUsingRegistry then Library:UpdateColorsUsingRegistry() end
+        end)
+        pcall(function()
+            local sg = Library.ScreenGui
+            if not sg then return end
+            for _, d in ipairs(sg:GetDescendants()) do
+                if d:IsA("UIStroke") then
+                    local col = d.Color
+                    local lum = col.R * 0.3 + col.G * 0.5 + col.B * 0.2
+                    if lum > 0.15 then d.Color = c end
+                end
+            end
+        end)
+    end
+
+    -- plain toggle
+    local function addToggle(group, idx, text, default, onChange)
+        return group:AddToggle(idx, {
+            Text = text,
+            Default = default == true,
+            Callback = function(v) onChange(v == true) end,
+        })
+    end
+
+    -- important toggles only: blank keybind until user sets it
+    local function addToggleHK(group, idx, text, default, onChange, hotkeyId)
+        local tog = addToggle(group, idx, text, default, onChange)
+        if tog and tog.AddKeyPicker and hotkeyId then
+            SilentAimSettings.Hotkeys[hotkeyId] = SilentAimSettings.Hotkeys[hotkeyId] or "None"
+            tog:AddKeyPicker(idx .. "_HK", {
+                Text = "Key",
+                Default = "None",
+                Mode = "Toggle",
+                SyncToggleState = false,
+                ChangedCallback = function(key)
+                    local name = typeof(key) == "EnumItem" and key.Name or tostring(key or "None")
+                    if name == "" or name == "nil" then name = "None" end
+                    SilentAimSettings.Hotkeys[hotkeyId] = name
+                end,
+            })
+            registerHotkeyAction(hotkeyId, function()
+                local t = Library and Library.Toggles and Library.Toggles[idx]
+                if t and t.SetValue then
+                    t:SetValue(not t.Value)
+                end
             end)
         end
         return tog
     end
 
-    local function safeMultiGunList(group, prefix, names, listRef)
-        if typeof(listRef) ~= "table" then return end
-        for _, gun in ipairs(names) do
-            local idx = (prefix .. "_" .. tostring(gun)):gsub("%s+", "_")
-            group:AddToggle(idx, {
-                Text = gun,
-                Default = table.find(listRef, gun) ~= nil,
-                Callback = function(v)
-                    if v then
-                        if not table.find(listRef, gun) then table.insert(listRef, gun) end
-                    else
-                        local i = table.find(listRef, gun)
-                        if i then table.remove(listRef, i) end
+
+    -- Ordered list toggles (mobile-friendly, no dropdown menus)
+    local function listHas(list, name)
+        if typeof(list) ~= "table" then return false end
+        for _, v in ipairs(list) do if v == name then return true end end
+        return false
+    end
+    local function listAdd(list, name)
+        if not listHas(list, name) then table.insert(list, name) end
+    end
+    local function listRemove(list, name)
+        for i = #list, 1, -1 do if list[i] == name then table.remove(list, i) end end
+    end
+    local function addMultiList(group, prefix, items, listRef)
+        group:AddLabel("— scroll list —")
+        for i, name in ipairs(items) do
+            local idx = prefix .. "_" .. i
+            addToggle(group, idx, name, listHas(listRef, name), function(v)
+                if v then listAdd(listRef, name) else listRemove(listRef, name) end
+            end)
+        end
+    end
+    local function addExclusiveList(group, prefix, items, getValue, setValue)
+        group:AddLabel("— scroll list (one at a time) —")
+        local ids = {}
+        local lock = false
+        for i, name in ipairs(items) do
+            local idx = prefix .. "_" .. i
+            ids[name] = idx
+            addToggle(group, idx, name, getValue() == name, function(v)
+                if lock then return end
+                if v then
+                    lock = true
+                    setValue(name)
+                    for otherName, otherIdx in pairs(ids) do
+                        if otherName ~= name then
+                            local t = Library.Toggles and Library.Toggles[otherIdx]
+                            if t and t.SetValue then
+                                pcall(function() t:SetValue(false) end)
+                            end
+                        end
                     end
-                end,
-            })
+                    lock = false
+                else
+                    -- keep one selected: if user turns off active choice, snap it back on
+                    if getValue() == name then
+                        lock = true
+                        local t = Library.Toggles and Library.Toggles[idx]
+                        if t and t.SetValue then
+                            pcall(function() t:SetValue(true) end)
+                        end
+                        lock = false
+                    end
+                end
+            end)
         end
     end
 
-    -- ===================== MAIN =====================
+    local Tabs = {
+        Info = Window:AddTab("Info", "info"),
+        Main = Window:AddTab("Main", "crosshair"),
+        Player = Window:AddTab("Player", "user"),
+        Visuals = Window:AddTab("Visuals", "eye"),
+        World = Window:AddTab("World", "globe"),
+        Settings = Window:AddTab("Settings", "settings"),
+    }
+    local Toggles = Library.Toggles
+
+    -- INFO PAGE — premium Noctyra profile
+    local scriptStartTime = tick()
+    local function getGreeting()
+        local hour = tonumber(os.date("%H"))
+        if hour < 5 then return "Still up?"
+        elseif hour < 12 then return "Good Morning"
+        elseif hour < 17 then return "Good Afternoon"
+        elseif hour < 21 then return "Good Evening"
+        else return "Good Night" end
+    end
+    local function formatUptime(seconds)
+        seconds = math.max(0, math.floor(seconds))
+        local h = math.floor(seconds / 3600)
+        local m = math.floor((seconds % 3600) / 60)
+        local s = seconds % 60
+        if h > 0 then return string.format("%dh %02dm %02ds", h, m, s) end
+        return string.format("%02dm %02ds", m, s)
+    end
+    local function deviceName()
+        if UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled then return "Mobile" end
+        if UserInputService.GamepadEnabled and not UserInputService.KeyboardEnabled then return "Console" end
+        return "PC"
+    end
+    local function executorName()
+        local n = "Unknown"
+        pcall(function()
+            if identifyexecutor then n = tostring(select(1, identifyexecutor())) end
+        end)
+        return n
+    end
+
+    -- Build rich Info dashboard into the tab body
+    task.defer(function()
+        local parent = nil
+        pcall(function()
+            if Tabs.Info and Tabs.Info.Sides and Tabs.Info.Sides[1] then
+                parent = Tabs.Info.Sides[1].Parent
+            end
+        end)
+        if not parent then
+            pcall(function()
+                local sg = Library.ScreenGui
+                if not sg then return end
+                for _, d in ipairs(sg:GetDescendants()) do
+                    if d:IsA("Frame") and (d.Name == "Info" or d.Name:lower():find("content")) then
+                        parent = d
+                        break
+                    end
+                end
+            end)
+        end
+        if not parent then parent = Library.ScreenGui end
+        if not parent then return end
+
+        -- clear prior noctyra info chrome + hide default Info groupboxes behind dash
+        pcall(function()
+            for _, name in ipairs({ "NoctyraInfoDash", "NoctyraProfileCard" }) do
+                local old = parent:FindFirstChild(name, true)
+                if old then old:Destroy() end
+            end
+            if Library.ScreenGui then
+                for _, d in ipairs(Library.ScreenGui:GetDescendants()) do
+                    if d.Name == "NoctyraProfileCard" or d.Name == "NoctyraInfoDash" then
+                        d:Destroy()
+                    end
+                end
+            end
+        end)
+        pcall(function()
+            -- hide Obsidian left/right side frames on Info so only dash shows
+            if Tabs.Info and Tabs.Info.Sides then
+                for _, side in pairs(Tabs.Info.Sides) do
+                    if typeof(side) == "Instance" then
+                        side.Visible = false
+                    elseif type(side) == "table" and side.Holder then
+                        pcall(function() side.Holder.Visible = false end)
+                    elseif type(side) == "table" and side.Frame then
+                        pcall(function() side.Frame.Visible = false end)
+                    end
+                end
+            end
+        end)
+
+        local ACC = Library.Scheme.AccentColor or Color3.fromRGB(93, 110, 182)
+        local BG = Library.Scheme.BackgroundColor or Color3.fromRGB(10, 13, 18)
+        local MAIN = Library.Scheme.MainColor or Color3.fromRGB(18, 22, 30)
+
+        local dash = Instance.new("ScrollingFrame")
+        dash.Name = "NoctyraInfoDash"
+        dash.BackgroundTransparency = 1
+        dash.BorderSizePixel = 0
+        dash.Size = UDim2.new(1, -8, 1, -8)
+        dash.Position = UDim2.fromOffset(4, 4)
+        dash.ScrollBarThickness = 3
+        dash.ScrollBarImageColor3 = ACC
+        dash.CanvasSize = UDim2.fromOffset(0, 560)
+        dash.ZIndex = 200
+        dash.BackgroundTransparency = 1
+        dash.Parent = parent
+
+        local lay = Instance.new("UIListLayout")
+        lay.Padding = UDim.new(0, 10)
+        lay.SortOrder = Enum.SortOrder.LayoutOrder
+        lay.Parent = dash
+        local pad = Instance.new("UIPadding")
+        pad.PaddingTop = UDim.new(0, 4)
+        pad.PaddingLeft = UDim.new(0, 4)
+        pad.PaddingRight = UDim.new(0, 4)
+        pad.PaddingBottom = UDim.new(0, 12)
+        pad.Parent = dash
+
+        local function card(height, order)
+            local f = Instance.new("Frame")
+            f.BackgroundColor3 = MAIN
+            f.BorderSizePixel = 0
+            f.Size = UDim2.new(1, 0, 0, height)
+            f.LayoutOrder = order
+            f.ZIndex = 41
+            f.Parent = dash
+            local c = Instance.new("UICorner")
+            c.CornerRadius = UDim.new(0, 12)
+            c.Parent = f
+            local s = Instance.new("UIStroke")
+            s.Color = Color3.fromRGB(40, 44, 56)
+            s.Thickness = 1
+            s.Transparency = 0.25
+            s.Parent = f
+            return f
+        end
+
+        local function label(parent, props)
+            local t = Instance.new("TextLabel")
+            t.BackgroundTransparency = 1
+            t.BorderSizePixel = 0
+            t.Font = props.font or Enum.Font.Gotham
+            t.TextSize = props.size or 13
+            t.TextColor3 = props.color or Color3.fromRGB(220, 220, 230)
+            t.TextXAlignment = props.align or Enum.TextXAlignment.Left
+            t.TextYAlignment = props.valign or Enum.TextYAlignment.Center
+            t.Text = props.text or ""
+            t.Position = props.pos or UDim2.fromOffset(0, 0)
+            t.Size = props.sizeU or UDim2.new(1, 0, 0, 18)
+            t.ZIndex = (props.z or 42)
+            t.TextTruncate = Enum.TextTruncate.AtEnd
+            t.Parent = parent
+            return t
+        end
+
+        -- HERO CARD
+        local hero = card(128, 1)
+        -- accent bar
+        local bar = Instance.new("Frame")
+        bar.BorderSizePixel = 0
+        bar.Size = UDim2.new(1, 0, 0, 3)
+        bar.Position = UDim2.fromOffset(0, 0)
+        bar.BackgroundColor3 = ACC
+        bar.ZIndex = 42
+        bar.Parent = hero
+        local barGrad = Instance.new("UIGradient")
+        barGrad.Color = ColorSequence.new({
+            ColorSequenceKeypoint.new(0, ACC),
+            ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 255, 255)),
+        })
+        barGrad.Transparency = NumberSequence.new({
+            NumberSequenceKeypoint.new(0, 0),
+            NumberSequenceKeypoint.new(1, 0.65),
+        })
+        barGrad.Parent = bar
+
+        local head = Instance.new("ImageLabel")
+        head.Name = "Headshot"
+        head.BackgroundColor3 = Color3.fromRGB(22, 24, 32)
+        head.Size = UDim2.fromOffset(88, 88)
+        head.Position = UDim2.fromOffset(16, 20)
+        head.BorderSizePixel = 0
+        head.Image = ""
+        head.ZIndex = 43
+        head.Parent = hero
+        local hc = Instance.new("UICorner")
+        hc.CornerRadius = UDim.new(1, 0)
+        hc.Parent = head
+        local hs = Instance.new("UIStroke")
+        hs.Color = ACC
+        hs.Thickness = 2
+        hs.Transparency = 0.2
+        hs.Parent = head
+        -- online dot
+        local dot = Instance.new("Frame")
+        dot.Size = UDim2.fromOffset(14, 14)
+        dot.Position = UDim2.new(1, -16, 1, -16)
+        dot.BackgroundColor3 = Color3.fromRGB(80, 220, 120)
+        dot.BorderSizePixel = 0
+        dot.ZIndex = 44
+        dot.Parent = head
+        local dc = Instance.new("UICorner")
+        dc.CornerRadius = UDim.new(1, 0)
+        dc.Parent = dot
+
+        local greet = label(hero, {
+            text = getGreeting(),
+            size = 12,
+            color = ACC,
+            font = Enum.Font.GothamMedium,
+            pos = UDim2.fromOffset(120, 22),
+            sizeU = UDim2.new(1, -140, 0, 16),
+            z = 43,
+        })
+        local display = label(hero, {
+            text = LocalPlayer.DisplayName or LocalPlayer.Name,
+            size = 20,
+            color = Color3.fromRGB(245, 245, 250),
+            font = Enum.Font.GothamBold,
+            pos = UDim2.fromOffset(120, 40),
+            sizeU = UDim2.new(1, -140, 0, 24),
+            z = 43,
+        })
+        local uname = label(hero, {
+            text = "@" .. LocalPlayer.Name .. "  ·  " .. tostring(LocalPlayer.UserId),
+            size = 13,
+            color = Color3.fromRGB(150, 154, 170),
+            pos = UDim2.fromOffset(120, 66),
+            sizeU = UDim2.new(1, -140, 0, 18),
+            z = 43,
+        })
+        local brand = label(hero, {
+            text = "NOCTYRA HUB  ·  noctyra",
+            size = 12,
+            color = ACC,
+            font = Enum.Font.GothamMedium,
+            pos = UDim2.fromOffset(120, 90),
+            sizeU = UDim2.new(1, -140, 0, 18),
+            z = 43,
+        })
+
+        task.spawn(function()
+            local ok, content = pcall(function()
+                return Players:GetUserThumbnailAsync(
+                    LocalPlayer.UserId,
+                    Enum.ThumbnailType.HeadShot,
+                    Enum.ThumbnailSize.Size420x420
+                )
+            end)
+            if ok and content and content ~= "" then
+                head.Image = content
+            else
+                head.Image = string.format(
+                    "https://www.roblox.com/headshot-thumbnail/image?userId=%d&width=420&height=420&format=png",
+                    LocalPlayer.UserId
+                )
+                -- rbxthumb fallback
+                pcall(function()
+                    head.Image = "rbxthumb://type=AvatarHeadShot&id=" .. LocalPlayer.UserId .. "&w=420&h=420"
+                end)
+            end
+        end)
+
+        -- STATS ROW (3 mini cards in one frame)
+        local stats = card(92, 2)
+        local function statCell(xScale, title, valueName)
+            local cell = Instance.new("Frame")
+            cell.BackgroundColor3 = Color3.fromRGB(14, 16, 22)
+            cell.BorderSizePixel = 0
+            cell.Size = UDim2.new(0.32, 0, 1, -20)
+            cell.Position = UDim2.new(xScale, 6, 0, 10)
+            cell.ZIndex = 42
+            cell.Parent = stats
+            local cc = Instance.new("UICorner")
+            cc.CornerRadius = UDim.new(0, 10)
+            cc.Parent = cell
+            label(cell, {
+                text = title,
+                size = 11,
+                color = Color3.fromRGB(130, 134, 150),
+                font = Enum.Font.GothamMedium,
+                pos = UDim2.fromOffset(10, 10),
+                sizeU = UDim2.new(1, -16, 0, 14),
+                z = 43,
+            })
+            local val = label(cell, {
+                text = "—",
+                size = 16,
+                color = Color3.fromRGB(240, 240, 248),
+                font = Enum.Font.GothamBold,
+                pos = UDim2.fromOffset(10, 32),
+                sizeU = UDim2.new(1, -16, 0, 28),
+                z = 43,
+            })
+            val.Name = valueName
+            return val
+        end
+        local uptimeVal = statCell(0, "UPTIME", "UptimeVal")
+        local pingVal = statCell(0.33, "PING", "PingVal")
+        local timeVal = statCell(0.66, "LOCAL TIME", "TimeVal")
+
+        -- SESSION CARD
+        local session = card(170, 3)
+        label(session, {
+            text = "SESSION",
+            size = 11,
+            color = ACC,
+            font = Enum.Font.GothamBold,
+            pos = UDim2.fromOffset(16, 12),
+            sizeU = UDim2.new(1, -32, 0, 14),
+            z = 43,
+        })
+        local sessionLines = {
+            { "Device", deviceName() },
+            { "Executor", executorName() },
+            { "PlaceId", tostring(game.PlaceId) },
+            { "JobId", (tostring(game.JobId or ""):sub(1, 22)) },
+            { "Region", "…" },
+        }
+        local sessionLabels = {}
+        for i, row in ipairs(sessionLines) do
+            local y = 32 + (i - 1) * 24
+            label(session, {
+                text = row[1],
+                size = 12,
+                color = Color3.fromRGB(120, 124, 140),
+                pos = UDim2.fromOffset(16, y),
+                sizeU = UDim2.new(0.35, 0, 0, 18),
+                z = 43,
+            })
+            local v = label(session, {
+                text = row[2],
+                size = 12,
+                color = Color3.fromRGB(230, 230, 240),
+                font = Enum.Font.GothamMedium,
+                pos = UDim2.fromOffset(120, y),
+                sizeU = UDim2.new(1, -136, 0, 18),
+                z = 43,
+            })
+            sessionLabels[row[1]] = v
+        end
+        task.spawn(function()
+            local ok, region = pcall(function()
+                return game:GetService("LocalizationService"):GetCountryRegionForPlayerAsync(LocalPlayer)
+            end)
+            if sessionLabels.Region then
+                sessionLabels.Region.Text = tostring(ok and region or "—")
+            end
+        end)
+
+        -- CONTROLS CARD
+        local controls = card(120, 4)
+        label(controls, {
+            text = "CONTROLS",
+            size = 11,
+            color = ACC,
+            font = Enum.Font.GothamBold,
+            pos = UDim2.fromOffset(16, 12),
+            sizeU = UDim2.new(1, -32, 0, 14),
+            z = 43,
+        })
+        local controlRows = {
+            { "RightShift", "Toggle menu" },
+            { "End", "Unload hub" },
+            { "F (PC)", "Noclip punch" },
+            { "Toggle keys", "Blank until you bind" },
+        }
+        for i, row in ipairs(controlRows) do
+            local y = 32 + (i - 1) * 20
+            label(controls, {
+                text = row[1],
+                size = 12,
+                color = Color3.fromRGB(230, 230, 240),
+                font = Enum.Font.GothamMedium,
+                pos = UDim2.fromOffset(16, y),
+                sizeU = UDim2.new(0.4, 0, 0, 16),
+                z = 43,
+            })
+            label(controls, {
+                text = row[2],
+                size = 12,
+                color = Color3.fromRGB(130, 134, 150),
+                pos = UDim2.fromOffset(140, y),
+                sizeU = UDim2.new(1, -156, 0, 16),
+                z = 43,
+            })
+        end
+
+        -- ABOUT CARD
+        local about = card(88, 5)
+        label(about, {
+            text = "ABOUT",
+            size = 11,
+            color = ACC,
+            font = Enum.Font.GothamBold,
+            pos = UDim2.fromOffset(16, 12),
+            sizeU = UDim2.new(1, -32, 0, 14),
+            z = 43,
+        })
+        label(about, {
+            text = "Silent aim, ESP, and visuals run on Noctyra logic.\nUI shell is Obsidian. Brand is NOCTYRA HUB only.",
+            size = 12,
+            color = Color3.fromRGB(160, 164, 180),
+            pos = UDim2.fromOffset(16, 34),
+            sizeU = UDim2.new(1, -32, 0, 42),
+            z = 43,
+            valign = Enum.TextYAlignment.Top,
+        }).TextWrapped = true
+
+        -- live clocks
+        task.spawn(function()
+            while dash.Parent do
+                local okStats, statsPing = pcall(function()
+                    return game:GetService("Stats").Network.ServerStatsItem["Data Ping"]:GetValueString()
+                end)
+                pcall(function()
+                    uptimeVal.Text = formatUptime(tick() - scriptStartTime)
+                    timeVal.Text = os.date("%H:%M:%S")
+                    if okStats and statsPing then
+                        pingVal.Text = tostring(statsPing)
+                    else
+                        local p = LocalPlayer:GetNetworkPing()
+                        pingVal.Text = string.format("%.0f ms", (p or 0) * 1000)
+                    end
+                end)
+                task.wait(0.5)
+            end
+        end)
+
+        -- hard-hide any leftover Info side content that would sit under the dash
+        pcall(function()
+            if not Tabs.Info then return end
+            for _, side in pairs(Tabs.Info.Sides or {}) do
+                local inst = side
+                if type(side) == "table" then
+                    inst = side.Holder or side.Frame or side.Container or side.Root
+                end
+                if typeof(inst) == "Instance" then
+                    inst.Visible = false
+                    for _, ch in ipairs(inst:GetDescendants()) do
+                        if ch:IsA("GuiObject") then
+                            ch.Visible = false
+                        end
+                    end
+                end
+            end
+        end)
+    end)
+
+    -- no fallback groupboxes — they were stacking under the new profile dash
+
+    -- MAIN: silent aim core + fast switch (not forced to bottom)
     local aim = Tabs.Main:AddLeftGroupbox("Silent Aim")
-    safeToggleHK(aim, "SA_Enabled", "Silent Aim", SilentAimSettings.Enabled, function(v)
+    addToggleHK(aim, "SA_Enabled", "Silent Aim", SilentAimSettings.Enabled, function(v)
         SilentAimSettings.Enabled = v
         notify("Silent Aim " .. (v and "on" or "off"))
     end, "SilentAim")
-
     aim:AddDropdown("SA_Part", {
         Text = "Target Part",
-        Values = { "Head", "HumanoidRootPart", "LeftArm", "RightArm", "LeftLeg", "RightLeg", "Random" },
-        Default = SilentAimSettings.TargetPart or "HumanoidRootPart",
-        Callback = function(v)
-            if typeof(v) == "string" then SilentAimSettings.TargetPart = v end
-        end,
+        Values = { "Head", "Torso", "Left Arm", "Right Arm", "Left Leg", "Right Leg", "HumanoidRootPart", "Random" },
+        Default = SilentAimSettings.TargetPart,
+        Callback = function(v) if typeof(v) == "string" then SilentAimSettings.TargetPart = v end end,
     })
     aim:AddDropdown("SA_Method", {
         Text = "Method",
-        Values = {
-            "Raycast",
-            "FindPartOnRayWithIgnoreList",
-            "FindPartOnRayWithWhitelist",
-            "FindPartOnRay",
-            "Mouse.Hit/Target",
-        },
-        Default = SilentAimSettings.SilentAimMethod or "Raycast",
-        Callback = function(v)
-            if typeof(v) == "string" then SilentAimSettings.SilentAimMethod = v end
-        end,
+        Values = { "Raycast", "FindPartOnRay", "FindPartOnRayWithWhitelist", "FindPartOnRayWithIgnoreList", "Mouse.Hit/Target" },
+        Default = SilentAimSettings.SilentAimMethod,
+        Callback = function(v) if typeof(v) == "string" then SilentAimSettings.SilentAimMethod = v end end,
     })
     aim:AddDropdown("SA_TargetMode", {
         Text = "Target Mode",
         Values = { "Manual", "Hostile", "Trespassing" },
         Default = SilentAimSettings.TargetingMode or "Manual",
-        Callback = function(v)
-            if typeof(v) == "string" then SilentAimSettings.TargetingMode = v end
-        end,
+        Callback = function(v) if typeof(v) == "string" then SilentAimSettings.TargetingMode = v end end,
     })
     aim:AddSlider("SA_Hit", {
-        Text = "Hit Chance",
-        Default = tonumber(SilentAimSettings.HitChance) or 100,
-        Min = 0, Max = 100, Rounding = 0,
+        Text = "Hit Chance", Default = SilentAimSettings.HitChance, Min = 0, Max = 100, Rounding = 0,
         Callback = function(v) SilentAimSettings.HitChance = v end,
     })
-    safeToggle(aim, "SA_FF", "Forcefield Check", SilentAimSettings.ForcefieldCheck, function(v)
-        SilentAimSettings.ForcefieldCheck = v
-    end)
-    safeToggleHK(aim, "SA_Auto", "Autoshoot", SilentAimSettings.AutoshootEnabled, function(v)
-        SilentAimSettings.AutoshootEnabled = v
-    end, "Autoshoot")
-    safeToggle(aim, "SA_Box", "Show Target Box", SilentAimSettings.ShowSilentAimTarget, function(v)
-        SilentAimSettings.ShowSilentAimTarget = v
-    end)
+    addToggle(aim, "SA_FF", "Forcefield Check", SilentAimSettings.ForcefieldCheck, function(v) SilentAimSettings.ForcefieldCheck = v end)
+    addToggleHK(aim, "SA_Auto", "Autoshoot", SilentAimSettings.AutoshootEnabled, function(v) SilentAimSettings.AutoshootEnabled = v end, "Autoshoot")
+    aim:AddLabel("Noclip Punch — F (PC only)")
 
     local filters = Tabs.Main:AddRightGroupbox("Filters / FOV")
-    safeToggle(filters, "SA_Team", "Team Check", SilentAimSettings.TeamCheck, function(v) SilentAimSettings.TeamCheck = v end)
-    safeToggle(filters, "SA_Vis", "Visible Check", SilentAimSettings.VisibleCheck, function(v) SilentAimSettings.VisibleCheck = v end)
-    safeToggle(filters, "SA_Cop", "Target Cop", SilentAimSettings.TargetCop, function(v) SilentAimSettings.TargetCop = v end)
-    safeToggle(filters, "SA_Inm", "Target Inmate", SilentAimSettings.TargetInmate, function(v) SilentAimSettings.TargetInmate = v end)
-    safeToggle(filters, "SA_Cri", "Target Criminal", SilentAimSettings.TargetCriminal, function(v) SilentAimSettings.TargetCriminal = v end)
-    safeToggle(filters, "FOV_On", "FOV Circle", SilentAimSettings.FOVVisible, function(v) SilentAimSettings.FOVVisible = v end)
-    safeToggle(filters, "FOV_Ctr", "Center FOV", SilentAimSettings.FOVCenter, function(v) SilentAimSettings.FOVCenter = v end)
+    addToggle(filters, "SA_Team", "Team Check", SilentAimSettings.TeamCheck, function(v) SilentAimSettings.TeamCheck = v end)
+    addToggle(filters, "SA_Friend", "Friend Check", SilentAimSettings.FriendCheck ~= false, function(v) SilentAimSettings.FriendCheck = v end)
+    addToggle(filters, "SA_Vis", "Visible Check", SilentAimSettings.VisibleCheck, function(v) SilentAimSettings.VisibleCheck = v end)
+    addToggle(filters, "SA_Cop", "Target Cop", SilentAimSettings.TargetCop, function(v) SilentAimSettings.TargetCop = v end)
+    addToggle(filters, "SA_Inm", "Target Inmate", SilentAimSettings.TargetInmate, function(v) SilentAimSettings.TargetInmate = v end)
+    addToggle(filters, "SA_Cri", "Target Criminal", SilentAimSettings.TargetCriminal, function(v) SilentAimSettings.TargetCriminal = v end)
+    addToggle(filters, "FOV_On", "FOV Circle", SilentAimSettings.FOVVisible, function(v) SilentAimSettings.FOVVisible = v end)
+    addToggle(filters, "FOV_Ctr", "Center FOV", SilentAimSettings.FOVCenter, function(v) SilentAimSettings.FOVCenter = v end)
     filters:AddSlider("FOV_Sz", {
-        Text = "FOV Radius",
-        Default = tonumber(SilentAimSettings.FOVRadius) or 130,
-        Min = 0, Max = 400, Rounding = 0,
+        Text = "FOV Radius", Default = SilentAimSettings.FOVRadius, Min = 0, Max = 400, Rounding = 0,
         Callback = function(v) SilentAimSettings.FOVRadius = v end,
     })
 
     local fs = Tabs.Main:AddLeftGroupbox("Fast Switch")
-    safeToggleHK(fs, "FS_On", "Fast Switch", SilentAimSettings.FastSwitchEnabled, function(v)
+    addToggleHK(fs, "FS_On", "Fast Switch", SilentAimSettings.FastSwitchEnabled, function(v)
         SilentAimSettings.FastSwitchEnabled = v
         if v then startFastSwitch() else stopFastSwitch() end
-        pcall(function()
-            if getgenv().SpentFastSwitchMobilePaint then getgenv().SpentFastSwitchMobilePaint() end
-        end)
     end, "FastSwitch")
     fs:AddSlider("FS_Delay", {
         Text = "Switch Speed x100",
-        Default = math.floor((tonumber(SilentAimSettings.FastSwitchDelay) or 0.05) * 100),
+        Default = math.floor(SilentAimSettings.FastSwitchDelay * 100),
         Min = 1, Max = 50, Rounding = 0,
         Callback = function(v) SilentAimSettings.FastSwitchDelay = v / 100 end,
     })
     fs:AddLabel("Guns to Cycle")
     if typeof(SilentAimSettings.FastSwitchList) ~= "table" then
-        SilentAimSettings.FastSwitchList = { "M9", "Revolver", "Remington 870", "MP5", "M4A1", "M700", "AK-47" }
+        SilentAimSettings.FastSwitchList = { "M9", "Revolver", "Remington 870", "MP5", "M4A1", "M700", "AK-47", "FAL" }
     end
-    safeMultiGunList(fs, "FS_Gun", {
-        "M9", "Revolver", "Remington 870", "MP5", "M4A1", "M700", "AK-47",
-    }, SilentAimSettings.FastSwitchList)
+    addMultiList(fs, "FS_Gun", { "M9", "Revolver", "Remington 870", "MP5", "M4A1", "M700", "AK-47", "FAL" }, SilentAimSettings.FastSwitchList)
 
-    local rsBox = Tabs.Main:AddRightGroupbox("Reload Shuffle")
-    rsBox:AddLabel("PC only · equip + reload all · 0.3s · stacked sounds")
-    pcall(function()
-        rsBox:AddLabel("Reload Shuffle Key"):AddKeyPicker("ReloadShuffle_HK", {
-            Text = "Key",
-            Default = (SilentAimSettings.ReloadShuffleKey and SilentAimSettings.ReloadShuffleKey ~= "None")
-                and SilentAimSettings.ReloadShuffleKey or "None",
+    -- Shuffle Reload: label + hotkey picker (same row style as toggles' keybind)
+    -- Renders as: Shuffle Reload  [None]  — bind any key, press to equip+reload all guns
+    local shuffleBox = Tabs.Main:AddRightGroupbox("Shuffle Reload")
+    SilentAimSettings.Hotkeys["ShuffleReload"] = SilentAimSettings.Hotkeys["ShuffleReload"] or "None"
+    local shuffleLabel = shuffleBox:AddLabel("Shuffle Reload")
+    if shuffleLabel and shuffleLabel.AddKeyPicker then
+        shuffleLabel:AddKeyPicker("ShuffleReload_HK", {
+            Text = "Hotkey",
+            Default = "None",
+            Mode = "Press",
+            SyncToggleState = false,
+            Callback = function()
+                if getgenv().ShuffleReload then
+                    getgenv().ShuffleReload()
+                end
+            end,
+            ChangedCallback = function(key)
+                local name = typeof(key) == "EnumItem" and key.Name or tostring(key or "None")
+                if name == "" or name == "nil" then name = "None" end
+                SilentAimSettings.Hotkeys["ShuffleReload"] = name
+            end,
+        })
+    elseif shuffleBox.AddKeyPicker then
+        -- fallback if Label:AddKeyPicker unavailable
+        shuffleBox:AddKeyPicker("ShuffleReload_HK", {
+            Text = "Shuffle Reload",
+            Default = "None",
             Mode = "Toggle",
             SyncToggleState = false,
             ChangedCallback = function(key)
                 local name = typeof(key) == "EnumItem" and key.Name or tostring(key or "None")
                 if name == "" or name == "nil" then name = "None" end
-                SilentAimSettings.ReloadShuffleKey = name
+                SilentAimSettings.Hotkeys["ShuffleReload"] = name
             end,
         })
+    end
+    registerHotkeyAction("ShuffleReload", function()
+        if getgenv().ShuffleReload then
+            getgenv().ShuffleReload()
+        end
     end)
-    rsBox:AddButton({
-        Text = "Test Reload Shuffle",
-        Func = function()
-            if IS_MOBILE then
-                notify("Reload Shuffle is PC only")
-                return
-            end
-            doReloadShuffle()
-        end,
-    })
 
-    -- ===================== PLAYER =====================
+    -- PLAYER
     local pl = Tabs.Player:AddLeftGroupbox("Character")
-    pl:AddLabel("Noclip Punch — F (PC Only)")
-    safeToggle(pl, "PL_Kor", "Korblox", SilentAimSettings.KorbloxEnabled, function(v)
+    addToggle(pl, "PL_Kor", "Korblox", SilentAimSettings.KorbloxEnabled, function(v)
         SilentAimSettings.KorbloxEnabled = v
         local c = LocalPlayer.Character
         if v and c then applyKorblox(c) end
     end)
-    safeToggle(pl, "PL_Head", "Headless", SilentAimSettings.HeadlessEnabled, function(v)
+    addToggle(pl, "PL_Head", "Headless", SilentAimSettings.HeadlessEnabled, function(v)
         SilentAimSettings.HeadlessEnabled = v
         local c = LocalPlayer.Character
         if v and c then applyHeadless(c) end
     end)
+    pl:AddLabel("Noclip Punch — F (PC only)")
 
-    -- ===================== VISUALS =====================
+    local we = Tabs.Player:AddRightGroupbox("Teleports")
+    we:AddButton({ Text = "TP Criminal Base", Func = function() getgenv().NoctyraTeleports.CriminalBase() end })
+    we:AddButton({ Text = "TP Yard", Func = function() getgenv().NoctyraTeleports.Yard() end })
+    we:AddButton({ Text = "TP Cafeteria", Func = function() getgenv().NoctyraTeleports.Cafeteria() end })
+    we:AddButton({ Text = "TP Gate", Func = function() getgenv().NoctyraTeleports.Gate() end })
+    we:AddButton({ Text = "TP Armory", Func = function() getgenv().NoctyraTeleports.Armory() end })
+
+    -- VISUALS
     local esp = Tabs.Visuals:AddLeftGroupbox("ESP")
-    safeToggleHK(esp, "ESP_On", "Enable ESP", SilentAimSettings.ESP_Enabled, function(v)
-        SilentAimSettings.ESP_Enabled = v
-    end, "ESP")
-    safeToggle(esp, "ESP_Team", "Team Colors", SilentAimSettings.ESP_Team, function(v) SilentAimSettings.ESP_Team = v end)
-    safeToggle(esp, "ESP_HL", "Highlight", SilentAimSettings.ESP_Highlight, function(v) SilentAimSettings.ESP_Highlight = v end)
-    safeToggle(esp, "ESP_Name", "Names", SilentAimSettings.ESP_Name, function(v) SilentAimSettings.ESP_Name = v end)
-    safeToggle(esp, "ESP_HP", "Health Bar", SilentAimSettings.ESP_Health, function(v) SilentAimSettings.ESP_Health = v end)
-    safeToggle(esp, "ESP_Tr", "Trace Line", SilentAimSettings.ESP_Trace, function(v) SilentAimSettings.ESP_Trace = v end)
+    addToggleHK(esp, "ESP_On", "Enable ESP", SilentAimSettings.ESP_Enabled, function(v) SilentAimSettings.ESP_Enabled = v end, "ESP")
+    addToggle(esp, "ESP_Team", "Team Colors", SilentAimSettings.ESP_Team, function(v) SilentAimSettings.ESP_Team = v end)
+    addToggle(esp, "ESP_HL", "Highlight", SilentAimSettings.ESP_Highlight, function(v) SilentAimSettings.ESP_Highlight = v end)
+    addToggle(esp, "ESP_Name", "Names", SilentAimSettings.ESP_Name, function(v) SilentAimSettings.ESP_Name = v end)
+    addToggle(esp, "ESP_HP", "Health Bar", SilentAimSettings.ESP_Health, function(v) SilentAimSettings.ESP_Health = v end)
+    addToggle(esp, "ESP_Tr", "Trace Line", SilentAimSettings.ESP_Trace, function(v) SilentAimSettings.ESP_Trace = v end)
     esp:AddSlider("ESP_Dist", {
-        Text = "Max Distance",
-        Default = tonumber(SilentAimSettings.ESP_MaxDistance) or 1500,
-        Min = 100, Max = 3000, Rounding = 0,
+        Text = "Max Distance", Default = SilentAimSettings.ESP_MaxDistance, Min = 100, Max = 3000, Rounding = 0,
         Callback = function(v) SilentAimSettings.ESP_MaxDistance = v end,
     })
 
-    -- ===================== WORLD =====================
+    -- WORLD
     local world = Tabs.World:AddLeftGroupbox("Environment")
-    safeToggle(world, "NoFog", "Remove Fog", SilentAimSettings.RemoveFog, function(v)
-        SilentAimSettings.RemoveFog = v
-        applyFog()
+    addToggle(world, "NoFog", "Remove Fog", SilentAimSettings.RemoveFog, function(v)
+        SilentAimSettings.RemoveFog = v; applyFog()
     end)
-    safeToggle(world, "SkyOn", "Custom Skybox", SilentAimSettings.CustomSkybox, function(v)
-        SilentAimSettings.CustomSkybox = v
-        applySkybox()
+    addToggle(world, "SkyOn", "Custom Skybox", SilentAimSettings.CustomSkybox, function(v)
+        SilentAimSettings.CustomSkybox = v; applySkybox()
     end)
     world:AddDropdown("SkyN", {
         Text = "Skybox",
         Values = { "None", "Nebula" },
         Default = SilentAimSettings.SkyboxName or "None",
-        Callback = function(v)
-            if typeof(v) == "string" then
-                SilentAimSettings.SkyboxName = v
-                applySkybox()
-            end
-        end,
+        Callback = function(v) if typeof(v) == "string" then SilentAimSettings.SkyboxName = v; applySkybox() end end,
     })
-    safeToggle(world, "Grad", "World Gradient", SilentAimSettings.WorldGradient, function(v)
-        SilentAimSettings.WorldGradient = v
-        applyWorldGradient()
+    addToggle(world, "Grad", "World Gradient", SilentAimSettings.WorldGradient, function(v)
+        SilentAimSettings.WorldGradient = v; applyWorldGradient()
     end)
 
-    -- ===================== INFO =====================
-    local info = Tabs.Info:AddLeftGroupbox("SPENT HUB")
-    info:AddLabel("made by spent · V1")
-    info:AddLabel("Silent aim · ESP · Fast Switch · Reload Shuffle")
-    info:AddLabel("Target: Manual · Hostile · Trespassing")
-    info:AddLabel("Parts: Head · HRP · Arms · Legs · Random")
-    info:AddLabel("Menu: RightShift · Unload: End")
-    info:AddLabel("Hotkeys start blank — set on each toggle")
-    pcall(function()
-        info:AddLabel(
-            "Player: "
-                .. (LocalPlayer.DisplayName or LocalPlayer.Name)
-                .. " (@"
-                .. LocalPlayer.Name
-                .. ")"
-        )
-    end)
-
-    -- ===================== SETTINGS =====================
+    -- SETTINGS
     local menu = Tabs.Settings:AddLeftGroupbox("Menu")
-    menu:AddLabel("Toggle GUI: RightShift")
-    menu:AddLabel("Unload Hub: End")
-    menu:AddLabel("Accent locked pink")
-    -- Menu keybind (Obsidian pattern)
-    pcall(function()
-        menu:AddLabel("Menu Keybind"):AddKeyPicker("MenuKeybind", {
-            Default = "RightShift",
-            NoUI = false,
-            Text = "Menu keybind",
-        })
-        if Library.Options and Library.Options.MenuKeybind then
-            Library.ToggleKeybind = Library.Options.MenuKeybind
-        else
-            Library.ToggleKeybind = Enum.KeyCode.RightShift
-        end
-    end)
+    menu:AddLabel("Menu toggle: RightShift")
+    menu:AddLabel("Hotkeys start blank — set on each toggle")
     menu:AddButton({
         Text = "Unload",
         Func = function()
-            if getgenv().SpentUnloadHub then
-                getgenv().SpentUnloadHub()
-            else
-                pcall(function() Library:Unload() end)
-            end
+            UserInputService.MouseIconEnabled = originalMouseIconEnabled
+            pcall(function() if cursorOuter then cursorOuter:Remove() end end)
+            pcall(function() if cursorInner then cursorInner:Remove() end end)
+            if cursorConnection then cursorConnection:Disconnect() end
+            pcall(function() fov_circle:Remove() end)
+            pcall(function() mouse_box:Remove() end)
+            stopNoclipPunch(); stopFastSwitch()
+            for _, p in ipairs(Players:GetPlayers()) do removeESPData(p) end
+            pcall(function() Library:Unload() end)
+            print("NOCTYRA HUB unloaded.")
         end,
     })
 
-    registerHotkeyAction("SilentAim", function()
-        SilentAimSettings.Enabled = not SilentAimSettings.Enabled
-        notify("Silent Aim " .. (SilentAimSettings.Enabled and "on" or "off"))
-    end)
-    registerHotkeyAction("Autoshoot", function()
-        SilentAimSettings.AutoshootEnabled = not SilentAimSettings.AutoshootEnabled
-        notify("Autoshoot " .. (SilentAimSettings.AutoshootEnabled and "on" or "off"))
-    end)
-    registerHotkeyAction("FastSwitch", function()
-        SilentAimSettings.FastSwitchEnabled = not SilentAimSettings.FastSwitchEnabled
-        if SilentAimSettings.FastSwitchEnabled then startFastSwitch() else stopFastSwitch() end
-        pcall(function()
-            if getgenv().SpentFastSwitchMobilePaint then getgenv().SpentFastSwitchMobilePaint() end
-        end)
-        notify("Fast Switch " .. (SilentAimSettings.FastSwitchEnabled and "on" or "off"))
-    end)
-    registerHotkeyAction("ESP", function()
-        SilentAimSettings.ESP_Enabled = not SilentAimSettings.ESP_Enabled
-        notify("ESP " .. (SilentAimSettings.ESP_Enabled and "on" or "off"))
-    end)
-
-    pcall(function()
-        Library:Notify({ Title = "SPENT HUB", Description = "made by spent · loaded", Time = 4 })
-    end)
-
+    Library:Notify({ Title = "NOCTYRA HUB", Description = "noctyra · loaded", Time = 4 })
     return Library
 end
 
-
 Library = loadUI()
-
--- Floating open button (icon) — Precision-style toggle
-task.defer(function()
-    pcall(function()
-        local pg = LocalPlayer:WaitForChild("PlayerGui", 10)
-        if not pg then return end
-        local old = pg:FindFirstChild("SpentHubOpenBtn")
-        if old then old:Destroy() end
-        local gui = Instance.new("ScreenGui")
-        gui.Name = "SpentHubOpenBtn"
-        gui.ResetOnSpawn = false
-        gui.IgnoreGuiInset = true
-        gui.DisplayOrder = 150
-        gui.Parent = pg
-        local btn = Instance.new("ImageButton")
-        btn.Name = "Open"
-        btn.Size = UDim2.fromOffset(44, 44)
-        btn.Position = UDim2.new(0, 12, 0.5, -22)
-        btn.BackgroundColor3 = Color3.fromRGB(18, 22, 30)
-        btn.BackgroundTransparency = 0.15
-        btn.Image = "rbxassetid://72635810815367"
-        btn.ScaleType = Enum.ScaleType.Fit
-        btn.Parent = gui
-        local c = Instance.new("UICorner")
-        c.CornerRadius = UDim.new(0, 10)
-        c.Parent = btn
-        local st = Instance.new("UIStroke")
-        st.Color = Color3.fromRGB(255, 182, 193)
-        st.Thickness = 1.2
-        st.Transparency = 0.25
-        st.Parent = btn
-        btn.MouseButton1Click:Connect(function()
-            if getgenv().SpentToggleMenu then
-                getgenv().SpentToggleMenu()
-            elseif Library and Library.Toggle then
-                pcall(function() Library:Toggle() end)
-            end
-        end)
-    end)
-end)
-
--- Floating Fast Switch toggle — mobile / touch
-task.defer(function()
-    pcall(function()
-        local touch = UserInputService.TouchEnabled
-        if not touch then return end
-        local pg = LocalPlayer:WaitForChild("PlayerGui", 10)
-        if not pg then return end
-        local old = pg:FindFirstChild("SpentHubFastSwitchBtn")
-        if old then old:Destroy() end
-
-        local gui = Instance.new("ScreenGui")
-        gui.Name = "SpentHubFastSwitchBtn"
-        gui.ResetOnSpawn = false
-        gui.IgnoreGuiInset = true
-        gui.DisplayOrder = 151
-        gui.Parent = pg
-
-        local btn = Instance.new("TextButton")
-        btn.Name = "FastSwitchToggle"
-        btn.Size = UDim2.fromOffset(56, 56)
-        btn.Position = UDim2.new(1, -68, 0.55, 0)
-        btn.AnchorPoint = Vector2.new(0, 0)
-        btn.BackgroundColor3 = Color3.fromRGB(18, 22, 30)
-        btn.BackgroundTransparency = 0.12
-        btn.Text = "FS"
-        btn.TextColor3 = Color3.fromRGB(255, 182, 193)
-        btn.Font = Enum.Font.GothamBold
-        btn.TextSize = 16
-        btn.AutoButtonColor = true
-        btn.Parent = gui
-
-        local corner = Instance.new("UICorner")
-        corner.CornerRadius = UDim.new(0, 12)
-        corner.Parent = btn
-
-        local stroke = Instance.new("UIStroke")
-        stroke.Thickness = 1.4
-        stroke.Transparency = 0.2
-        stroke.Parent = btn
-
-        local sub = Instance.new("TextLabel")
-        sub.Name = "State"
-        sub.BackgroundTransparency = 1
-        sub.Size = UDim2.new(1, 0, 0, 14)
-        sub.Position = UDim2.new(0, 0, 1, -16)
-        sub.Font = Enum.Font.Gotham
-        sub.TextSize = 9
-        sub.TextColor3 = Color3.fromRGB(180, 180, 190)
-        sub.Text = "OFF"
-        sub.Parent = btn
-
-        local function paint()
-            local on = SilentAimSettings.FastSwitchEnabled == true
-            if on then
-                btn.BackgroundColor3 = Color3.fromRGB(255, 182, 193)
-                btn.TextColor3 = Color3.fromRGB(20, 16, 22)
-                stroke.Color = Color3.fromRGB(255, 220, 230)
-                sub.Text = "ON"
-                sub.TextColor3 = Color3.fromRGB(40, 30, 36)
-            else
-                btn.BackgroundColor3 = Color3.fromRGB(18, 22, 30)
-                btn.TextColor3 = Color3.fromRGB(255, 182, 193)
-                stroke.Color = Color3.fromRGB(255, 182, 193)
-                sub.Text = "OFF"
-                sub.TextColor3 = Color3.fromRGB(180, 180, 190)
-            end
-        end
-        paint()
-
-        local function toggleFS()
-            SilentAimSettings.FastSwitchEnabled = not SilentAimSettings.FastSwitchEnabled
-            if SilentAimSettings.FastSwitchEnabled then
-                startFastSwitch()
-            else
-                stopFastSwitch()
-            end
-            -- sync library toggle if present
-            pcall(function()
-                local t = Library and Library.Toggles and Library.Toggles["FS_On"]
-                if t and t.SetValue then t:SetValue(SilentAimSettings.FastSwitchEnabled) end
-            end)
-            paint()
-            notify("Fast Switch " .. (SilentAimSettings.FastSwitchEnabled and "on" or "off"))
-        end
-
-        btn.MouseButton1Click:Connect(toggleFS)
-        -- touch
-        btn.InputBegan:Connect(function(input)
-            if input.UserInputType == Enum.UserInputType.Touch then
-                -- click also fires; avoid double via debounce
-            end
-        end)
-
-        getgenv().SpentFastSwitchMobilePaint = paint
-    end)
-end)
-
-
 
 
 local espData = {}
@@ -1828,25 +1970,23 @@ local ESP_LOGIC_INTERVAL = 0.05
 
 local function createESPData()
     local d = {}
-    d.hasDrawing = HAS_DRAWING
-    -- use _mkDraw polyfill (same as FOV/cursor) so weak executors don't hard-error
-    d.name = _mkDraw("Text")
+    d.name = Drawing.new("Text")
     d.name.Visible = false
     d.name.Font = 2
     d.name.Center = true
     d.name.Outline = true
     d.name.ZIndex = 10
-    d.hpbarbg = _mkDraw("Square")
+    d.hpbarbg = Drawing.new("Square")
     d.hpbarbg.Visible = false
     d.hpbarbg.Filled = true
     d.hpbarbg.Thickness = 0
     d.hpbarbg.ZIndex = 10
-    d.hpbar = _mkDraw("Square")
+    d.hpbar = Drawing.new("Square")
     d.hpbar.Visible = false
     d.hpbar.Filled = true
     d.hpbar.Thickness = 0
     d.hpbar.ZIndex = 11
-    d.trace = _mkDraw("Line")
+    d.trace = Drawing.new("Line")
     d.trace.Visible = false
     d.trace.ZIndex = 9
     d.trace.Thickness = 1
@@ -2018,109 +2158,31 @@ Players.PlayerRemoving:Connect(function(plr)
     removeESPData(plr)
 end)
 
-local function spentToggleMenu()
-    -- single path only — multi flips cancel each other (RShift looked broken)
-    local lib = Library or getgenv().Library
-    if lib and type(lib.Toggle) == "function" then
-        local ok = pcall(function() lib:Toggle() end)
-        if ok then return end
-    end
-    if lib and lib.Toggled ~= nil then
-        local ok = pcall(function() lib.Toggled = not lib.Toggled end)
-        if ok then return end
-    end
-    if lib and lib.ScreenGui then
-        local ok = pcall(function() lib.ScreenGui.Enabled = not lib.ScreenGui.Enabled end)
-        if ok then return end
-    end
-    if lib then
-        for _, key in ipairs({ "WindowContainer", "MainFrame", "Outer", "Window", "Holder" }) do
-            local root = lib[key]
-            if root and typeof(root) == "Instance" and root:IsA("GuiObject") then
-                pcall(function() root.Visible = not root.Visible end)
-                return
-            end
-        end
-    end
-    pcall(function()
-        local pg = LocalPlayer:FindFirstChild("PlayerGui")
-        if not pg then return end
-        for _, g in ipairs(pg:GetChildren()) do
-            if g:IsA("ScreenGui") then
-                local n = g.Name:lower()
-                if n:find("obsidian") or n:find("library") or n:find("spent") or n:find("hub") then
-                    if g.Name ~= "SpentHubStartup" and g.Name ~= "SpentHubCursor"
-                        and g.Name ~= "SpentKillFX" and g.Name ~= "SpentHubOpenBtn"
-                        and g.Name ~= "SpentHubFastSwitchBtn" then
-                        g.Enabled = not g.Enabled
-                        return
-                    end
-                end
-            end
-        end
-    end)
-end
-
-local function spentUnloadHub()
-    UserInputService.MouseIconEnabled = originalMouseIconEnabled
-    pcall(function() if cursorOuter then cursorOuter:Remove() end end)
-    pcall(function() if cursorInner then cursorInner:Remove() end end)
-    if cursorConnection then pcall(function() cursorConnection:Disconnect() end) end
-    pcall(function() if fov_circle then fov_circle:Remove() end end)
-    pcall(function() if mouse_box then mouse_box:Remove() end end)
-    pcall(stopNoclip)
-    pcall(stopNoclipPunch)
-    pcall(stopInvisible)
-    pcall(stopFastSwitch)
-    pcall(function()
-        for _, p in ipairs(Players:GetPlayers()) do removeESPData(p) end
-    end)
-    local lib = Library or getgenv().Library
-    pcall(function()
-        if lib and type(lib.Unload) == "function" then
-            lib:Unload()
-        end
-    end)
-    pcall(function()
-        if lib and lib.ScreenGui then
-            lib.ScreenGui.Enabled = false
-            lib.ScreenGui:Destroy()
-        end
-    end)
-    print("SPENT HUB unloaded.")
-end
-getgenv().SpentUnloadHub = spentUnloadHub
-getgenv().SpentToggleMenu = spentToggleMenu
-
--- Menu / unload binds: fire even if game marks input processed
 UserInputService.InputBegan:Connect(function(input, processed)
-    if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
-
-    if input.KeyCode == Enum.KeyCode.RightShift then
-        spentToggleMenu()
-        return
-    end
-
-    if input.KeyCode == Enum.KeyCode.End then
-        spentUnloadHub()
-        return
-    end
-
-    -- remaining keys respect processed (game chat etc.)
     if processed then return end
-
-    -- Noclip Punch — F (PC only), no toggle
-    if input.KeyCode == Enum.KeyCode.F and not IS_MOBILE then
-        pcall(doNoclipPunch)
+    -- Silent Aim key is blank by default (set on toggle KeyPicker)
+    if input.KeyCode == Enum.KeyCode.RightShift then
+        pcall(function() if Library and Library.Toggle then Library:Toggle() end end)
     end
-
-    -- Reload Shuffle key (PC only)
-    local rs = SilentAimSettings.ReloadShuffleKey
-    if rs and rs ~= "None" and not IS_MOBILE then
-        local ok, code = pcall(function() return Enum.KeyCode[rs] end)
-        if ok and code and input.KeyCode == code then
-            pcall(doReloadShuffle)
-        end
+    -- Fast Switch bind is blank by default; set via UI KeyPicker
+    -- Noclip Punch key is blank by default (set on toggle KeyPicker)
+    -- Noctyra Hub noclip punch: F on PC only (no toggle, no blank keybind)
+    if input.KeyCode == Enum.KeyCode.F and not IS_MOBILE then
+        doNoclipPunch()
+    end
+    if input.KeyCode == Enum.KeyCode.End then
+        UserInputService.MouseIconEnabled = originalMouseIconEnabled
+        pcall(function() if cursorOuter then cursorOuter:Remove() end end)
+        pcall(function() if cursorInner then cursorInner:Remove() end end)
+        if cursorConnection then cursorConnection:Disconnect() end
+        
+        pcall(function() if Library and Library.Unload then Library:Unload() end end)
+        pcall(function() fov_circle:Remove() end)
+        pcall(function() mouse_box:Remove() end)
+        stopNoclipPunch()
+        stopFastSwitch()
+        for _, p in ipairs(Players:GetPlayers()) do removeESPData(p) end
+        print("NOCTYRA HUB unloaded.")
     end
 end)
 
@@ -2180,47 +2242,56 @@ oldNamecall = hookmetamethod(game, "__namecall", newcclosure(function(...)
         end
     end
 
-    local chance = CalculateChance(SilentAimSettings.HitChance)
-    if SilentAimSettings.Enabled and self == workspace and not checkcaller() and chance == true and not AutoShootRaycastInProgress then
-        if Method == "FindPartOnRayWithIgnoreList" and SilentAimSettings.SilentAimMethod == Method then
+    -- Silent aim: Precision CalculateChance + Spent redirect on currentTarget
+    -- Chance rolls only on the selected method after ValidateArguments (Precision style)
+    if SilentAimSettings.Enabled and self == workspace and not checkcaller() and not AutoShootRaycastInProgress then
+        local methodMatch = SilentAimSettings.SilentAimMethod
+        local methodLower = typeof(methodMatch) == "string" and methodMatch:lower() or ""
+
+        if Method == "FindPartOnRayWithIgnoreList" and methodMatch == Method then
             if ValidateArguments(Args, ExpectedArguments.FindPartOnRayWithIgnoreList) then
-                local r = Args[2]
-                local hit = currentTarget
-                if hit and hit.Parent then
-                    Args[2] = Ray.new(r.Origin, getDirection(r.Origin, hit.Position))
-                    return oldNamecall(unpack(Args))
+                if CalculateChance(SilentAimSettings.HitChance) == true then
+                    local r = Args[2]
+                    local NewDir = getRedirectedDirection(r.Origin, r.Direction)
+                    if NewDir then
+                        Args[2] = Ray.new(r.Origin, NewDir)
+                    end
                 end
             end
-        elseif Method == "FindPartOnRayWithWhitelist" and SilentAimSettings.SilentAimMethod == Method then
+        elseif Method == "FindPartOnRayWithWhitelist" and methodMatch == Method then
             if ValidateArguments(Args, ExpectedArguments.FindPartOnRayWithWhitelist) then
-                local r = Args[2]
-                local hit = currentTarget
-                if hit and hit.Parent then
-                    Args[2] = Ray.new(r.Origin, getDirection(r.Origin, hit.Position))
-                    return oldNamecall(unpack(Args))
+                if CalculateChance(SilentAimSettings.HitChance) == true then
+                    local r = Args[2]
+                    local NewDir = getRedirectedDirection(r.Origin, r.Direction)
+                    if NewDir then
+                        Args[2] = Ray.new(r.Origin, NewDir)
+                    end
                 end
             end
-        elseif (Method == "FindPartOnRay" or Method == "findPartOnRay") and SilentAimSettings.SilentAimMethod:lower() == Method:lower() then
+        elseif (Method == "FindPartOnRay" or Method == "findPartOnRay") and methodLower == Method:lower() then
             if ValidateArguments(Args, ExpectedArguments.FindPartOnRay) then
-                local r = Args[2]
-                local hit = currentTarget
-                if hit and hit.Parent then
-                    Args[2] = Ray.new(r.Origin, getDirection(r.Origin, hit.Position))
-                    return oldNamecall(unpack(Args))
+                if CalculateChance(SilentAimSettings.HitChance) == true then
+                    local r = Args[2]
+                    local NewDir = getRedirectedDirection(r.Origin, r.Direction)
+                    if NewDir then
+                        Args[2] = Ray.new(r.Origin, NewDir)
+                    end
                 end
             end
-        elseif Method == "Raycast" and SilentAimSettings.SilentAimMethod == Method then
+        elseif Method == "Raycast" and methodMatch == Method then
             if ValidateArguments(Args, ExpectedArguments.Raycast) then
-                local o = Args[2]
-                local hit = currentTarget
-                if hit and hit.Parent then
-                    Args[3] = getDirection(o, hit.Position)
-                    return oldNamecall(unpack(Args))
+                if CalculateChance(SilentAimSettings.HitChance) == true then
+                    local o = Args[2]
+                    local d = Args[3]
+                    local NewDir = getRedirectedDirection(o, d)
+                    if NewDir then
+                        Args[3] = NewDir
+                    end
                 end
             end
         end
     end
-    return oldNamecall(...)
+    return oldNamecall(unpack(Args))
 end))
 
 local oldIndex = nil
@@ -2245,4 +2316,4 @@ oldIndex = hookmetamethod(game, "__index", newcclosure(function(self, i)
     return oldIndex(self, i)
 end))
 
-print("SPENT HUB loaded · made by spent")
+print("NOCTYRA HUB loaded · noctyra")
