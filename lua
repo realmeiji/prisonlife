@@ -9,7 +9,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local LocalPlayer = Players.LocalPlayer
 
 local startupGui = Instance.new("ScreenGui")
-startupGui.Name = "SpentHubStartup"
+startupGui.Name = "NoctyraHubStartup"
 startupGui.ResetOnSpawn = false
 startupGui.IgnoreGuiInset = true
 startupGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
@@ -25,7 +25,7 @@ startupFrame.BorderSizePixel = 0
 Instance.new("UICorner", startupFrame).CornerRadius = UDim.new(0.2, 0)
 
 local startupStroke = Instance.new("UIStroke", startupFrame)
-startupStroke.Color = Color3.fromRGB(255, 182, 193)
+startupStroke.Color = Color3.fromRGB(93, 110, 182)
 startupStroke.Thickness = 1.5
 startupStroke.Transparency = 0.4
 
@@ -33,7 +33,7 @@ local startupTitle = Instance.new("TextLabel", startupFrame)
 startupTitle.Size = UDim2.new(1, -20, 0, 26)
 startupTitle.Position = UDim2.new(0, 14, 0, 6)
 startupTitle.BackgroundTransparency = 1
-startupTitle.Text = "Starting Spent Hub..."
+startupTitle.Text = "Starting Noctyra Hub..."
 startupTitle.TextColor3 = Color3.fromRGB(255, 255, 255)
 startupTitle.Font = Enum.Font.GothamBold
 startupTitle.TextSize = 14
@@ -58,7 +58,7 @@ Instance.new("UICorner", startupBar).CornerRadius = UDim.new(1, 0)
 
 local startupFill = Instance.new("Frame", startupBar)
 startupFill.Size = UDim2.new(0, 0, 1, 0)
-startupFill.BackgroundColor3 = Color3.fromRGB(255, 182, 193)
+startupFill.BackgroundColor3 = Color3.fromRGB(93, 110, 182)
 startupFill.BorderSizePixel = 0
 Instance.new("UICorner", startupFill).CornerRadius = UDim.new(1, 0)
 
@@ -111,7 +111,7 @@ local SilentAimSettings = {
     FOVRadius = 130, FOVVisible = false, FOVCenter = false,
     ShowSilentAimTarget = false, MouseHitPrediction = false, MouseHitPredictionAmount = 0.165,
     HitChance = 100, TargetCop = true, TargetInmate = true, TargetCriminal = true,
-    ForcefieldCheck = true, TargetingMode = "Manual",
+    ForcefieldCheck = true, FriendCheck = true, TargetingMode = "Manual",
     ESP_Enabled = false, ESP_Team = false, ESP_Highlight = true, ESP_Name = true,
     ESP_Health = true, ESP_Trace = false, ESP_MaxDistance = 1500,
     ESP_HighlightColor = Color3.fromRGB(255, 182, 193),
@@ -122,7 +122,7 @@ local SilentAimSettings = {
     SpeedValue = 16, JumpPowerValue = 50,
     KorbloxEnabled = false, HeadlessEnabled = false,
     FastSwitchEnabled = false, FastSwitchDelay = 0.05,
-    FastSwitchList = {"M9", "Revolver", "Remington 870", "MP5", "M4A1", "M700", "AK-47"},
+    FastSwitchList = {"M9", "Revolver", "Remington 870", "MP5", "M4A1", "M700", "AK-47", "FAL"},
     FastSwitchHotkey = Enum.KeyCode.H, NoclipPunchEnabled = false,
     RemoveFog = false,
     CustomSkybox = false,
@@ -144,15 +144,15 @@ local TARGET_LOCK_COLOR = Color3.fromRGB(255, 200, 220)
 local RING_IDLE_COLOR = Color3.fromRGB(255, 255, 255)
 
 local Theme = {
-    ACCENT = Color3.fromRGB(255, 182, 193), ACCENT_LIGHT = Color3.fromRGB(255, 200, 220),
-    ACCENT_DARK = Color3.fromRGB(240, 150, 180),
+    ACCENT = Color3.fromRGB(93, 110, 182), ACCENT_LIGHT = Color3.fromRGB(130, 145, 210),
+    ACCENT_DARK = Color3.fromRGB(70, 85, 150),
     BG_MAIN = Color3.fromRGB(12, 12, 16), BG_PANEL = Color3.fromRGB(18, 18, 24),
     BG_OPT = Color3.fromRGB(28, 28, 36), BG_HOVER = Color3.fromRGB(38, 38, 48),
     BG_ACTIVE = Color3.fromRGB(48, 48, 60),
     BORDER = Color3.fromRGB(50, 50, 65), BORDER_STRONG = Color3.fromRGB(70, 70, 90),
     TEXT = Color3.fromRGB(235, 235, 245), TEXT_DIM = Color3.fromRGB(150, 150, 160),
     TEXT_STRONG = Color3.fromRGB(255, 255, 255), TEXT_MUTED = Color3.fromRGB(120, 120, 130),
-    GRADIENT_1 = Color3.fromRGB(255, 182, 193), GRADIENT_2 = Color3.fromRGB(220, 160, 200),
+    GRADIENT_1 = Color3.fromRGB(93, 110, 182), GRADIENT_2 = Color3.fromRGB(70, 85, 150),
     ICON = "S",
 }
 
@@ -167,7 +167,30 @@ local GetPartsObscuringTarget = Camera.GetPartsObscuringTarget
 local FindFirstChild = game.FindFirstChild
 local RenderStepped = RunService.RenderStepped
 local GetMouseLocation = UserInputService.GetMouseLocation
-local ValidTargetParts = {"Head", "HumanoidRootPart"}
+-- Precision Hub target parts
+local RandomPartNames = {"Head", "Torso", "Left Arm", "Right Arm", "Left Leg", "Right Leg", "HumanoidRootPart"}
+local CurrentRandomPart = "HumanoidRootPart"
+local ValidTargetParts = RandomPartNames
+
+task.spawn(function()
+    while true do
+        if SilentAimSettings.TargetPart == "Random" then
+            CurrentRandomPart = RandomPartNames[math.random(1, #RandomPartNames)]
+        end
+        task.wait(0.5)
+    end
+end)
+
+local function getEffectiveTargetPart()
+    if SilentAimSettings.TargetPart == "Random" then
+        return CurrentRandomPart
+    end
+    return SilentAimSettings.TargetPart
+end
+
+-- MUST be declared before getRedirectedDirection (Lua upvalue order)
+local currentTarget = nil
+
 local PredictionAmount = 0.165
 
 local originalMouseIconEnabled = UserInputService.MouseIconEnabled
@@ -275,8 +298,6 @@ local ExpectedArguments = {
 
 local function CalculateChance(Percentage)
     Percentage = math.floor(Percentage)
-    if Percentage >= 100 then return true end
-    if Percentage <= 0 then return false end
     local chance = math.floor(Random.new().NextNumber(Random.new(), 0, 1) * 100) / 100
     return chance <= Percentage / 100
 end
@@ -298,24 +319,54 @@ end
 
 local function getDirection(Origin, Position) return (Position - Origin).Unit * 1000 end
 
--- Account for weapon/part size spread so redirected rays still land on the hitbox (precision-style)
-local function getSpreadDirection(Origin, HitPart)
+-- Precision Hub hitchance + spread, connected to Spent silent aim redirect
+-- CalculateChance is Precision; redirect always aims currentTarget with part-size spread
+local function getSpreadDirection(Origin, OriginalDirection, HitPart)
     if typeof(HitPart) ~= "Instance" or not HitPart.Parent then
-        return getDirection(Origin, HitPart and HitPart.Position or Origin)
+        if typeof(OriginalDirection) == "Vector3" then
+            return OriginalDirection
+        end
+        return getDirection(Origin, Origin + Vector3.new(0, 0, -1))
     end
+
+    local OriginalDistance = 1000
+    if typeof(OriginalDirection) == "Vector3" and OriginalDirection.Magnitude > 0 then
+        OriginalDistance = OriginalDirection.Magnitude
+    else
+        local toHit = (HitPart.Position - Origin).Magnitude
+        if toHit > 0 then OriginalDistance = toHit end
+    end
+
     local PartSize = HitPart.Size
     local SpreadX = (math.random() - 0.5) * (PartSize.X + 2) * 0.2
     local SpreadY = (math.random() - 0.5) * (PartSize.Y + 2) * 0.2
     local SpreadZ = (math.random() - 0.5) * (PartSize.Z + 2) * 0.2
-    local TargetPosition = HitPart.Position + Vector3.new(SpreadX, SpreadY, SpreadZ)
+
+    local RandomOffset = Vector3.new(SpreadX, SpreadY, SpreadZ)
+    if RandomOffset.Magnitude == 0 then
+        RandomOffset = Vector3.new(0.1, 0.1, 0.1)
+    end
+
+    local TargetPosition = HitPart.Position + RandomOffset
     local NewDirection = TargetPosition - Origin
     local NewDistance = NewDirection.Magnitude
+
     if NewDistance == 0 then
+        if typeof(OriginalDirection) == "Vector3" and OriginalDirection.Magnitude > 0 then
+            return OriginalDirection
+        end
         return getDirection(Origin, HitPart.Position)
     end
-    local OriginalDistance = (HitPart.Position - Origin).Magnitude
-    if OriginalDistance == 0 then OriginalDistance = 1000 end
-    return NewDirection.Unit * math.max(OriginalDistance, NewDistance, 1000)
+
+    return NewDirection.Unit * math.max(OriginalDistance, NewDistance)
+end
+
+local function getRedirectedDirection(Origin, OriginalDirection)
+    local hit = currentTarget
+    if hit and hit.Parent then
+        return getSpreadDirection(Origin, OriginalDirection, hit)
+    end
+    return nil
 end
 local function getCenter()
     local vp = Camera.ViewportSize
@@ -386,7 +437,6 @@ local function matchesTeam(Player)
     return true
 end
 
-local currentTarget = nil
 local function getClosestPlayer()
     if not SilentAimSettings.TargetPart then return end
     local Closest = nil
@@ -396,6 +446,12 @@ local function getClosestPlayer()
     for _, Player in next, GetPlayers(Players) do
         if Player == LocalPlayer then continue end
         if isWhitelisted(Player) then continue end
+        if SilentAimSettings.FriendCheck then
+            local okFriend, isFriend = pcall(function()
+                return LocalPlayer:IsFriendsWith(Player.UserId)
+            end)
+            if okFriend and isFriend then continue end
+        end
         if SilentAimSettings.TeamCheck and Player.Team == LocalPlayer.Team then continue end
         if not matchesTeam(Player) then continue end
         if SilentAimSettings.ForcefieldCheck and HasForcefield(Player) then continue end
@@ -406,13 +462,8 @@ local function getClosestPlayer()
         local HumanoidRootPart = FindFirstChild(Character, "HumanoidRootPart")
         local Humanoid = FindFirstChild(Character, "Humanoid")
         if not HumanoidRootPart or not Humanoid or Humanoid.Health <= 0 then continue end
-        local targetPartName = SilentAimSettings.TargetPart
-        local partInstance
-        if targetPartName == "Random" then
-            partInstance = Character[ValidTargetParts[math.random(1, #ValidTargetParts)]]
-        else
-            partInstance = FindFirstChild(Character, targetPartName) or HumanoidRootPart
-        end
+        -- Precision: resolve effective part name (Random rotates on its own timer)
+        local partInstance = FindFirstChild(Character, getEffectiveTargetPart()) or HumanoidRootPart
         if not partInstance then continue end
         local ScreenPosition, OnScreen = getPositionOnScreen(partInstance.Position)
         if not OnScreen then continue end
@@ -716,61 +767,39 @@ local Library = nil
 local function notify(text, color)
     pcall(function()
         if Library and Library.Notify then
-            Library:Notify({ Title = "SPENT HUB", Description = tostring(text), Time = 3 })
+            Library:Notify({ Title = "NOCTYRA HUB", Description = tostring(text), Time = 3 })
         end
     end)
-    print("[SPENT HUB]", text)
+    print("[NOCTYRA HUB]", text)
 end
 
--- ===================== SPENT HUB EXTRA FEATURES =====================
+-- ===================== NOCTYRA HUB EXTRA FEATURES =====================
 local Lighting = game:GetService("Lighting")
 local Debris = game:GetService("Debris")
 
 -- ===================== SHUFFLE RELOAD =====================
--- Equip every gun in backpack/character and fire reload immediately so reload SFX play.
--- PreserveSounds: clone + parent shoot/reload sounds under Camera so they are not killed on unequip.
+-- PC only. Hotkey press (no toggle): one pass over owned guns.
+-- Equip each gun -> reload immediately -> 0.1 ms gap to next.
+-- PreserveSounds: existing namecall Play hook clones gun SFX under Camera
+-- so reload sounds keep playing while the next gun equips (combined SFX).
 local SHUFFLE_GUN_NAMES = {"M9", "AK-47", "M4A1", "Remington 870", "M700", "MP5", "Revolver", "FAL", "Taser"}
+local SHUFFLE_INTERVAL = 0.0001 -- 0.1 milliseconds between equip+reload steps
 local shuffleReloadBusy = false
 
-local function preserveToolSounds(tool)
-    if not tool then return end
-    local handle = tool:FindFirstChild("Handle")
-    if not handle then return end
-    for _, child in ipairs(handle:GetChildren()) do
-        if child:IsA("Sound") then
-            pcall(function()
-                local clone = child:Clone()
-                clone.Parent = Camera
-                clone.Playing = child.Playing
-                if not clone.Playing then
-                    -- leave idle; game may Play the original; keep clone alive briefly
-                end
-                task.delay(4, function()
-                    pcall(function() clone:Destroy() end)
-                end)
-            end)
-        end
-    end
+local function findGunReloadRemote()
+    local ok, rem = pcall(function()
+        local gr = ReplicatedStorage:FindFirstChild("GunRemotes")
+        if not gr then return nil end
+        return gr:FindFirstChild("FuncReload") or gr:FindFirstChild("Reload")
+    end)
+    if ok and rem then return rem end
+    return nil
 end
 
 local function triggerWeaponReload(tool)
     if not tool then return end
-    pcall(function()
-        preserveToolSounds(tool)
-        -- activate tool to request reload when empty / trigger reload path
-        tool:Activate()
-    end)
-    pcall(function()
-        local FuncReload = nil
-        local gunRemotes = ReplicatedStorage:FindFirstChild("GunRemotes")
-        if gunRemotes then
-            FuncReload = gunRemotes:FindFirstChild("FuncReload")
-        end
-        if FuncReload then
-            FuncReload:InvokeServer()
-        end
-    end)
-    -- force empty so reload path runs on some PL builds
+
+    -- Make client reload path eligible
     pcall(function()
         if tool:GetAttribute("Local_CurrentAmmo") ~= nil then
             tool:SetAttribute("Local_CurrentAmmo", 0)
@@ -778,13 +807,51 @@ local function triggerWeaponReload(tool)
         if tool:GetAttribute("CurrentAmmo") ~= nil then
             tool:SetAttribute("CurrentAmmo", 0)
         end
+        if tool:GetAttribute("Local_ReloadSession") ~= nil then
+            tool:SetAttribute("Local_ReloadSession", 0)
+        end
+    end)
+
+    -- Server / shared reload remote if present
+    pcall(function()
+        local rem = findGunReloadRemote()
+        if rem then
+            if rem:IsA("RemoteFunction") then
+                rem:InvokeServer()
+            elseif rem:IsA("RemoteEvent") then
+                rem:FireServer()
+            end
+        end
+    end)
+
+    -- Tool-local Reload remote / Bindable if any
+    pcall(function()
+        local r = tool:FindFirstChild("Reload") or tool:FindFirstChild("ReloadEvent")
+        if r then
+            if r:IsA("RemoteEvent") or r:IsA("BindableEvent") then
+                r:Fire()
+            elseif r:IsA("RemoteFunction") or r:IsA("BindableFunction") then
+                r:Invoke()
+            end
+        end
+    end)
+
+    -- Activate so gun controller can enter reload and Play reload SFX
+    -- PreserveSounds namecall clones those Sounds under Camera so they survive unequip
+    pcall(function()
         tool:Activate()
     end)
 end
 
 getgenv().ShuffleReload = function()
+    -- PC only
+    if IS_MOBILE then
+        notify("Shuffle Reload is PC only")
+        return
+    end
     if shuffleReloadBusy then return end
     shuffleReloadBusy = true
+
     task.spawn(function()
         local char = LocalPlayer.Character
         local humanoid = char and char:FindFirstChildOfClass("Humanoid")
@@ -793,6 +860,7 @@ getgenv().ShuffleReload = function()
             shuffleReloadBusy = false
             return
         end
+
         local names = {}
         local seen = {}
         for _, container in ipairs({ backpack, char }) do
@@ -805,17 +873,23 @@ getgenv().ShuffleReload = function()
                 end
             end
         end
+
+        if #names == 0 then
+            shuffleReloadBusy = false
+            notify("Shuffle Reload — no guns")
+            return
+        end
+
         for _, weaponName in ipairs(names) do
             local tool = backpack:FindFirstChild(weaponName) or (char and char:FindFirstChild(weaponName))
             if tool and tool:IsA("Tool") then
                 pcall(function() humanoid:EquipTool(tool) end)
-                -- reload as soon as equipped
-                task.wait(0.0001) -- 0.1 ms requested
+                task.wait(SHUFFLE_INTERVAL) -- 0.1 ms — equip registers, then reload
                 triggerWeaponReload(tool)
-                preserveToolSounds(tool)
-                task.wait(0.0001)
+                task.wait(SHUFFLE_INTERVAL) -- 0.1 ms before next gun (SFX already preserved under Camera)
             end
         end
+
         shuffleReloadBusy = false
         notify("Shuffle Reload done")
     end)
@@ -828,7 +902,7 @@ local function tpTo(cf)
     local hrp = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
     if hrp then hrp.CFrame = cf end
 end
-getgenv().SpentTeleports = {
+getgenv().NoctyraTeleports = {
     CriminalBase = function() tpTo(CFrame.new(-920, 95, 2138)) end,
     Yard = function() tpTo(CFrame.new(791, 98, 2490)) end,
     Cafeteria = function() tpTo(CFrame.new(918, 99, 2434)) end,
@@ -897,8 +971,8 @@ end)
 
 getgenv().SilentAimSettings = SilentAimSettings
 
--- ===================== SPENT HUB UI =====================
-local HUB_ICON_ASSET_ID = 99267227598729
+-- ===================== NOCTYRA HUB UI =====================
+local HUB_ICON_ASSET_ID = 126567038754930
 
 local function computeWindowSize()
     local cam = workspace.CurrentCamera
@@ -917,7 +991,7 @@ local function loadUI()
         return loadstring(game:HttpGet(repo .. "Library.lua"))()
     end)
     if not ok or not Lib then
-        warn("[SPENT HUB] UI library load failed")
+        warn("[NOCTYRA HUB] UI library load failed")
         return nil
     end
     Library = Lib
@@ -954,17 +1028,17 @@ local function loadUI()
         end
     end)
 
-    Library.Scheme.AccentColor = Color3.fromRGB(255, 182, 193)
+    Library.Scheme.AccentColor = Color3.fromRGB(93, 110, 182)
     Library.Scheme.BackgroundColor = Color3.fromRGB(10, 13, 18)
     Library.Scheme.MainColor = Color3.fromRGB(18, 22, 30)
     Library.Scheme.OutlineColor = Color3.fromRGB(28, 34, 44)
 
     local winW, winH = computeWindowSize()
     local Window = Library:CreateWindow({
-        Title = "SPENT HUB",
-        Footer = "SPENT HUB",
+        Title = "NOCTYRA HUB",
+        Footer = "NOCTYRA HUB",
         FooterLeft = "V1",
-        FooterRight = "made by spent",
+        FooterRight = "noctyra",
         Icon = HUB_ICON_ASSET_ID,
         NotifySide = "Right",
         ShowCustomCursor = false,
@@ -978,7 +1052,7 @@ local function loadUI()
         ToggleKeybind = Enum.KeyCode.RightShift,
     })
 
-    -- Footer layout: left V1 · middle SPENT HUB (bold) · right made by spent
+    -- Footer layout: left V1 · middle NOCTYRA HUB (bold) · right noctyra
     task.defer(function()
         pcall(function()
             local sg = Library.ScreenGui
@@ -986,12 +1060,12 @@ local function loadUI()
             for _, d in ipairs(sg:GetDescendants()) do
                 if not d:IsA("TextLabel") then continue end
                 local txt = d.Text
-                if txt == "SPENT HUB" or txt == "SPENT HUB " then
+                if txt == "NOCTYRA HUB" or txt == "NOCTYRA HUB " then
                     d.Font = Enum.Font.GothamBold
-                    d.Text = "SPENT HUB"
+                    d.Text = "NOCTYRA HUB"
                 elseif txt == "V1" then
                     d.Font = Enum.Font.GothamMedium
-                elseif txt == "made by spent" then
+                elseif txt == "noctyra" then
                     d.Font = Enum.Font.Gotham
                 end
             end
@@ -1145,7 +1219,7 @@ local function loadUI()
     }
     local Toggles = Library.Toggles
 
-    -- INFO PAGE — premium Spent profile
+    -- INFO PAGE — premium Noctyra profile
     local scriptStartTime = tick()
     local function getGreeting()
         local hour = tonumber(os.date("%H"))
@@ -1199,15 +1273,15 @@ local function loadUI()
         if not parent then parent = Library.ScreenGui end
         if not parent then return end
 
-        -- clear prior spent info chrome + hide default Info groupboxes behind dash
+        -- clear prior noctyra info chrome + hide default Info groupboxes behind dash
         pcall(function()
-            for _, name in ipairs({ "SpentInfoDash", "SpentProfileCard" }) do
+            for _, name in ipairs({ "NoctyraInfoDash", "NoctyraProfileCard" }) do
                 local old = parent:FindFirstChild(name, true)
                 if old then old:Destroy() end
             end
             if Library.ScreenGui then
                 for _, d in ipairs(Library.ScreenGui:GetDescendants()) do
-                    if d.Name == "SpentProfileCard" or d.Name == "SpentInfoDash" then
+                    if d.Name == "NoctyraProfileCard" or d.Name == "NoctyraInfoDash" then
                         d:Destroy()
                     end
                 end
@@ -1228,12 +1302,12 @@ local function loadUI()
             end
         end)
 
-        local ACC = Library.Scheme.AccentColor or Color3.fromRGB(255, 182, 193)
+        local ACC = Library.Scheme.AccentColor or Color3.fromRGB(93, 110, 182)
         local BG = Library.Scheme.BackgroundColor or Color3.fromRGB(10, 13, 18)
         local MAIN = Library.Scheme.MainColor or Color3.fromRGB(18, 22, 30)
 
         local dash = Instance.new("ScrollingFrame")
-        dash.Name = "SpentInfoDash"
+        dash.Name = "NoctyraInfoDash"
         dash.BackgroundTransparency = 1
         dash.BorderSizePixel = 0
         dash.Size = UDim2.new(1, -8, 1, -8)
@@ -1370,7 +1444,7 @@ local function loadUI()
             z = 43,
         })
         local brand = label(hero, {
-            text = "SPENT HUB  ·  made by spent",
+            text = "NOCTYRA HUB  ·  noctyra",
             size = 12,
             color = ACC,
             font = Enum.Font.GothamMedium,
@@ -1538,7 +1612,7 @@ local function loadUI()
             z = 43,
         })
         label(about, {
-            text = "Silent aim, ESP, and visuals run on Spent logic.\nUI shell is Obsidian. Brand is SPENT HUB only.",
+            text = "Silent aim, ESP, and visuals run on Noctyra logic.\nUI shell is Obsidian. Brand is NOCTYRA HUB only.",
             size = 12,
             color = Color3.fromRGB(160, 164, 180),
             pos = UDim2.fromOffset(16, 34),
@@ -1597,7 +1671,7 @@ local function loadUI()
     end, "SilentAim")
     aim:AddDropdown("SA_Part", {
         Text = "Target Part",
-        Values = { "Head", "HumanoidRootPart", "Random" },
+        Values = { "Head", "Torso", "Left Arm", "Right Arm", "Left Leg", "Right Leg", "HumanoidRootPart", "Random" },
         Default = SilentAimSettings.TargetPart,
         Callback = function(v) if typeof(v) == "string" then SilentAimSettings.TargetPart = v end end,
     })
@@ -1623,6 +1697,7 @@ local function loadUI()
 
     local filters = Tabs.Main:AddRightGroupbox("Filters / FOV")
     addToggle(filters, "SA_Team", "Team Check", SilentAimSettings.TeamCheck, function(v) SilentAimSettings.TeamCheck = v end)
+    addToggle(filters, "SA_Friend", "Friend Check", SilentAimSettings.FriendCheck ~= false, function(v) SilentAimSettings.FriendCheck = v end)
     addToggle(filters, "SA_Vis", "Visible Check", SilentAimSettings.VisibleCheck, function(v) SilentAimSettings.VisibleCheck = v end)
     addToggle(filters, "SA_Cop", "Target Cop", SilentAimSettings.TargetCop, function(v) SilentAimSettings.TargetCop = v end)
     addToggle(filters, "SA_Inm", "Target Inmate", SilentAimSettings.TargetInmate, function(v) SilentAimSettings.TargetInmate = v end)
@@ -1647,9 +1722,9 @@ local function loadUI()
     })
     fs:AddLabel("Guns to Cycle")
     if typeof(SilentAimSettings.FastSwitchList) ~= "table" then
-        SilentAimSettings.FastSwitchList = { "M9", "Revolver", "Remington 870", "MP5", "M4A1", "M700", "AK-47" }
+        SilentAimSettings.FastSwitchList = { "M9", "Revolver", "Remington 870", "MP5", "M4A1", "M700", "AK-47", "FAL" }
     end
-    addMultiList(fs, "FS_Gun", { "M9", "Revolver", "Remington 870", "MP5", "M4A1", "M700", "AK-47" }, SilentAimSettings.FastSwitchList)
+    addMultiList(fs, "FS_Gun", { "M9", "Revolver", "Remington 870", "MP5", "M4A1", "M700", "AK-47", "FAL" }, SilentAimSettings.FastSwitchList)
 
     -- Shuffle Reload: label + hotkey picker (same row style as toggles' keybind)
     -- Renders as: Shuffle Reload  [None]  — bind any key, press to equip+reload all guns
@@ -1708,11 +1783,11 @@ local function loadUI()
     pl:AddLabel("Noclip Punch — F (PC only)")
 
     local we = Tabs.Player:AddRightGroupbox("Teleports")
-    we:AddButton({ Text = "TP Criminal Base", Func = function() getgenv().SpentTeleports.CriminalBase() end })
-    we:AddButton({ Text = "TP Yard", Func = function() getgenv().SpentTeleports.Yard() end })
-    we:AddButton({ Text = "TP Cafeteria", Func = function() getgenv().SpentTeleports.Cafeteria() end })
-    we:AddButton({ Text = "TP Gate", Func = function() getgenv().SpentTeleports.Gate() end })
-    we:AddButton({ Text = "TP Armory", Func = function() getgenv().SpentTeleports.Armory() end })
+    we:AddButton({ Text = "TP Criminal Base", Func = function() getgenv().NoctyraTeleports.CriminalBase() end })
+    we:AddButton({ Text = "TP Yard", Func = function() getgenv().NoctyraTeleports.Yard() end })
+    we:AddButton({ Text = "TP Cafeteria", Func = function() getgenv().NoctyraTeleports.Cafeteria() end })
+    we:AddButton({ Text = "TP Gate", Func = function() getgenv().NoctyraTeleports.Gate() end })
+    we:AddButton({ Text = "TP Armory", Func = function() getgenv().NoctyraTeleports.Armory() end })
 
     -- VISUALS
     local esp = Tabs.Visuals:AddLeftGroupbox("ESP")
@@ -1761,11 +1836,11 @@ local function loadUI()
             stopNoclipPunch(); stopFastSwitch()
             for _, p in ipairs(Players:GetPlayers()) do removeESPData(p) end
             pcall(function() Library:Unload() end)
-            print("SPENT HUB unloaded.")
+            print("NOCTYRA HUB unloaded.")
         end,
     })
 
-    Library:Notify({ Title = "SPENT HUB", Description = "made by spent · loaded", Time = 4 })
+    Library:Notify({ Title = "NOCTYRA HUB", Description = "noctyra · loaded", Time = 4 })
     return Library
 end
 
@@ -1973,7 +2048,7 @@ UserInputService.InputBegan:Connect(function(input, processed)
     end
     -- Fast Switch bind is blank by default; set via UI KeyPicker
     -- Noclip Punch key is blank by default (set on toggle KeyPicker)
-    -- Spent Hub noclip punch: F on PC only (no toggle, no blank keybind)
+    -- Noctyra Hub noclip punch: F on PC only (no toggle, no blank keybind)
     if input.KeyCode == Enum.KeyCode.F and not IS_MOBILE then
         doNoclipPunch()
     end
@@ -1989,7 +2064,7 @@ UserInputService.InputBegan:Connect(function(input, processed)
         stopNoclipPunch()
         stopFastSwitch()
         for _, p in ipairs(Players:GetPlayers()) do removeESPData(p) end
-        print("SPENT HUB unloaded.")
+        print("NOCTYRA HUB unloaded.")
     end
 end)
 
@@ -2049,47 +2124,56 @@ oldNamecall = hookmetamethod(game, "__namecall", newcclosure(function(...)
         end
     end
 
-    local chance = CalculateChance(SilentAimSettings.HitChance)
-    if SilentAimSettings.Enabled and self == workspace and not checkcaller() and chance == true and not AutoShootRaycastInProgress then
-        if Method == "FindPartOnRayWithIgnoreList" and SilentAimSettings.SilentAimMethod == Method then
+    -- Silent aim: Precision CalculateChance + Spent redirect on currentTarget
+    -- Chance rolls only on the selected method after ValidateArguments (Precision style)
+    if SilentAimSettings.Enabled and self == workspace and not checkcaller() and not AutoShootRaycastInProgress then
+        local methodMatch = SilentAimSettings.SilentAimMethod
+        local methodLower = typeof(methodMatch) == "string" and methodMatch:lower() or ""
+
+        if Method == "FindPartOnRayWithIgnoreList" and methodMatch == Method then
             if ValidateArguments(Args, ExpectedArguments.FindPartOnRayWithIgnoreList) then
-                local r = Args[2]
-                local hit = currentTarget
-                if hit and hit.Parent then
-                    Args[2] = Ray.new(r.Origin, getSpreadDirection(r.Origin, hit))
-                    return oldNamecall(unpack(Args))
+                if CalculateChance(SilentAimSettings.HitChance) == true then
+                    local r = Args[2]
+                    local NewDir = getRedirectedDirection(r.Origin, r.Direction)
+                    if NewDir then
+                        Args[2] = Ray.new(r.Origin, NewDir)
+                    end
                 end
             end
-        elseif Method == "FindPartOnRayWithWhitelist" and SilentAimSettings.SilentAimMethod == Method then
+        elseif Method == "FindPartOnRayWithWhitelist" and methodMatch == Method then
             if ValidateArguments(Args, ExpectedArguments.FindPartOnRayWithWhitelist) then
-                local r = Args[2]
-                local hit = currentTarget
-                if hit and hit.Parent then
-                    Args[2] = Ray.new(r.Origin, getSpreadDirection(r.Origin, hit))
-                    return oldNamecall(unpack(Args))
+                if CalculateChance(SilentAimSettings.HitChance) == true then
+                    local r = Args[2]
+                    local NewDir = getRedirectedDirection(r.Origin, r.Direction)
+                    if NewDir then
+                        Args[2] = Ray.new(r.Origin, NewDir)
+                    end
                 end
             end
-        elseif (Method == "FindPartOnRay" or Method == "findPartOnRay") and SilentAimSettings.SilentAimMethod:lower() == Method:lower() then
+        elseif (Method == "FindPartOnRay" or Method == "findPartOnRay") and methodLower == Method:lower() then
             if ValidateArguments(Args, ExpectedArguments.FindPartOnRay) then
-                local r = Args[2]
-                local hit = currentTarget
-                if hit and hit.Parent then
-                    Args[2] = Ray.new(r.Origin, getSpreadDirection(r.Origin, hit))
-                    return oldNamecall(unpack(Args))
+                if CalculateChance(SilentAimSettings.HitChance) == true then
+                    local r = Args[2]
+                    local NewDir = getRedirectedDirection(r.Origin, r.Direction)
+                    if NewDir then
+                        Args[2] = Ray.new(r.Origin, NewDir)
+                    end
                 end
             end
-        elseif Method == "Raycast" and SilentAimSettings.SilentAimMethod == Method then
+        elseif Method == "Raycast" and methodMatch == Method then
             if ValidateArguments(Args, ExpectedArguments.Raycast) then
-                local o = Args[2]
-                local hit = currentTarget
-                if hit and hit.Parent then
-                    Args[3] = getSpreadDirection(o, hit)
-                    return oldNamecall(unpack(Args))
+                if CalculateChance(SilentAimSettings.HitChance) == true then
+                    local o = Args[2]
+                    local d = Args[3]
+                    local NewDir = getRedirectedDirection(o, d)
+                    if NewDir then
+                        Args[3] = NewDir
+                    end
                 end
             end
         end
     end
-    return oldNamecall(...)
+    return oldNamecall(unpack(Args))
 end))
 
 local oldIndex = nil
@@ -2114,4 +2198,4 @@ oldIndex = hookmetamethod(game, "__index", newcclosure(function(self, i)
     return oldIndex(self, i)
 end))
 
-print("SPENT HUB loaded · made by spent")
+print("NOCTYRA HUB loaded · made by spent")
