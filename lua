@@ -281,10 +281,15 @@ local function CalculateChance(Percentage)
     return chance <= Percentage / 100
 end
 
+-- Screen positions for FOV must match Drawing + GetMouseLocation (absolute pixels).
+-- WorldToViewportPoint is viewport-local; add GuiInset so FOV circle and detection share one space.
 local function getPositionOnScreen(Vector)
-    local Vec3, OnScreen = WorldToScreen(Camera, Vector)
-    if Vec3.Z < 0 then return Vector2.new(), false end
-    return Vector2.new(Vec3.X, Vec3.Y), OnScreen
+    local Vec3, OnScreen = WorldToViewportPoint(Camera, Vector)
+    if not OnScreen or Vec3.Z <= 0 then
+        return Vector2.new(), false
+    end
+    local inset = GuiService:GetGuiInset()
+    return Vector2.new(Vec3.X + inset.X, Vec3.Y + inset.Y), true
 end
 
 local function ValidateArguments(Args, RayMethod)
@@ -348,11 +353,15 @@ local function getRedirectedDirection(Origin, OriginalDirection)
     return nil
 end
 local function getCenter()
+    -- absolute screen center (viewport center + topbar inset) so it lines up with Drawing FOV
     local vp = Camera.ViewportSize
-    return Vector2.new(vp.X / 2, vp.Y / 2)
+    local inset = GuiService:GetGuiInset()
+    return Vector2.new(inset.X + vp.X / 2, inset.Y + vp.Y / 2)
 end
 local function getCursorPos()
-    if IS_MOBILE then local vp = Camera.ViewportSize return Vector2.new(vp.X / 2, vp.Y / 2) end
+    if IS_MOBILE then
+        return getCenter()
+    end
     return GetMouseLocation(UserInputService)
 end
 local function getAimOrigin()
@@ -446,7 +455,8 @@ local function getClosestPlayer()
         if not partInstance then continue end
         local ScreenPosition, OnScreen = getPositionOnScreen(partInstance.Position)
         if not OnScreen then continue end
-        local Distance = (origin - ScreenPosition).Magnitude
+        -- pixel distance from aim origin (cursor or center) to part — must be inside FOV radius
+        local Distance = (Vector2.new(ScreenPosition.X, ScreenPosition.Y) - origin).Magnitude
         if Distance <= fov and Distance < shortest then
             Closest = partInstance
             shortest = Distance
@@ -456,9 +466,14 @@ local function getClosestPlayer()
 end
 
 task.spawn(function()
-    while task.wait(0.1) do
-        if SilentAimSettings.Enabled then currentTarget = getClosestPlayer() else currentTarget = nil end
-    end
+    -- ~every frame via Heartbeat; FOV edge must update with mouse, not lag 100ms behind
+    RunService.Heartbeat:Connect(function()
+        if SilentAimSettings.Enabled then
+            currentTarget = getClosestPlayer()
+        else
+            currentTarget = nil
+        end
+    end)
 end)
 
 local shootRemote = nil
@@ -852,6 +867,97 @@ getgenv().SetAntiInvisibleEnabled = function(v)
     SilentAimSettings.AntiInvisibleEnabled = v == true
 end
 
+-- ===================== WEAPON SOUND PACKS (Precision) =====================
+local SoundPacks = {
+    ["Silenced Shot"] = { ShootSound = 9341262362 },
+    ["Bubble Shot"] = { ShootSound = 109244508089412 },
+    ["Laser Shot"] = { ShootSound = 109075387966089 },
+    ["Dart Gun"] = { ShootSound = 5924183835 },
+    ["Energy Shot"] = { ShootSound = 113363294416214 },
+    ["Neverlose"] = { ShootSound = 82938206376993 },
+}
+local SOUND_PACK_NAMES = { "None", "Silenced Shot", "Bubble Shot", "Laser Shot", "Dart Gun", "Energy Shot", "Neverlose" }
+local CurrentSoundPack = nil
+local soundToolNames = { "AK-47", "Remington 870", "M9", "M700", "M4A1", "FAL", "MP5", "Revolver", "Taser" }
+local originalShootSoundIds = {} -- [tool] = original SoundId string
+
+local function applySoundPackToTool(tool)
+    if not tool or not tool:IsA("Tool") then return end
+    if not table.find(soundToolNames, tool.Name) then return end
+    local handle = tool:FindFirstChild("Handle")
+    if not handle then return end
+    local shootSound = handle:FindFirstChild("ShootSound")
+    if not shootSound or not shootSound:IsA("Sound") then return end
+
+    if originalShootSoundIds[tool] == nil then
+        originalShootSoundIds[tool] = shootSound.SoundId
+    end
+
+    if not CurrentSoundPack then
+        local orig = originalShootSoundIds[tool]
+        if orig then
+            pcall(function() shootSound.SoundId = orig end)
+        end
+        return
+    end
+
+    local packData = SoundPacks[CurrentSoundPack]
+    if not packData or not packData.ShootSound then return end
+    pcall(function()
+        shootSound.SoundId = "rbxassetid://" .. tostring(packData.ShootSound)
+    end)
+end
+
+local function applySoundPackToAllTools()
+    local char = LocalPlayer.Character
+    if char then
+        for _, tool in ipairs(char:GetChildren()) do
+            if tool:IsA("Tool") then
+                applySoundPackToTool(tool)
+            end
+        end
+    end
+    local backpack = LocalPlayer:FindFirstChild("Backpack")
+    if backpack then
+        for _, tool in ipairs(backpack:GetChildren()) do
+            if tool:IsA("Tool") then
+                applySoundPackToTool(tool)
+            end
+        end
+    end
+end
+
+local function setWeaponSoundPack(packName)
+    if typeof(packName) == "table" then return end
+    if packName == "None" or not packName or packName == "" then
+        CurrentSoundPack = nil
+    else
+        CurrentSoundPack = packName
+    end
+    applySoundPackToAllTools()
+end
+getgenv().SetWeaponSoundPack = setWeaponSoundPack
+
+local function hookToolContainer(container)
+    if not container then return end
+    container.ChildAdded:Connect(function(child)
+        if child:IsA("Tool") then
+            task.wait()
+            applySoundPackToTool(child)
+        end
+    end)
+end
+
+hookToolContainer(LocalPlayer:FindFirstChild("Backpack"))
+if LocalPlayer.Character then
+    hookToolContainer(LocalPlayer.Character)
+end
+LocalPlayer.CharacterAdded:Connect(function(char)
+    hookToolContainer(char)
+    task.wait(0.5)
+    applySoundPackToAllTools()
+end)
+
 -- ===================== NOTIFY =====================
 local Library = nil
 local function notify(text, color)
@@ -1174,6 +1280,9 @@ local function loadUI()
     getgenv().Library = Library
     pcall(function() loadstring(game:HttpGet(repo .. "addons/ThemeManager.lua"))() end)
     pcall(function() loadstring(game:HttpGet(repo .. "addons/SaveManager.lua"))() end)
+
+    -- Lucide icon module: majesko fork's default URL 404s, so load known working sources
+    -- Keep sidebar compact = icon-only (no "Icon + Tab Name" labels)
     pcall(function()
         local iconUrls = {
             "https://raw.githubusercontent.com/deividcomsono/lucide-roblox-direct/refs/heads/main/source.lua",
@@ -2055,6 +2164,54 @@ local function loadUI()
         Callback = function(v) SilentAimSettings.ESP_MaxDistance = v end,
     })
 
+    local gunSounds = Tabs.Visuals:AddRightGroupbox("Weapon Sounds")
+    gunSounds:AddLabel("Gun Pack (one at a time)")
+    -- same toggle-list pattern as Fast Switch gun selection (exclusive)
+    do
+        local packItems = { "None", "Silenced Shot", "Bubble Shot", "Laser Shot", "Dart Gun", "Energy Shot", "Neverlose" }
+        local packIds = {}
+        local packLock = false
+        local function getPack()
+            return CurrentSoundPack or "None"
+        end
+        local function setPack(name)
+            if name == "None" then
+                setWeaponSoundPack("None")
+            else
+                setWeaponSoundPack(name)
+            end
+        end
+        for i, name in ipairs(packItems) do
+            local idx = "WPN_Pack_" .. i
+            packIds[name] = idx
+            addToggle(gunSounds, idx, name, getPack() == name, function(v)
+                if packLock then return end
+                if v then
+                    packLock = true
+                    setPack(name)
+                    for otherName, otherIdx in pairs(packIds) do
+                        if otherName ~= name then
+                            local t = Library.Toggles and Library.Toggles[otherIdx]
+                            if t and t.SetValue then
+                                pcall(function() t:SetValue(false) end)
+                            end
+                        end
+                    end
+                    packLock = false
+                else
+                    if getPack() == name then
+                        packLock = true
+                        local t = Library.Toggles and Library.Toggles[idx]
+                        if t and t.SetValue then
+                            pcall(function() t:SetValue(true) end)
+                        end
+                        packLock = false
+                    end
+                end
+            end)
+        end
+    end
+
     -- WORLD
     local world = Tabs.World:AddLeftGroupbox("Environment")
     addToggle(world, "NoFog", "Remove Fog", SilentAimSettings.RemoveFog, function(v)
@@ -2299,9 +2456,9 @@ UserInputService.InputBegan:Connect(function(input, processed)
     if input.KeyCode == Enum.KeyCode.RightShift then
         pcall(function() if Library and Library.Toggle then Library:Toggle() end end)
     end
-    -- fast switch bind is blank by default; set via UI KeyPicker
-    -- noclip punch key is blank by default (set on toggle KeyPicker)
-    -- noctyra hub noclip punch: F on PC only (no toggle, no blank keybind)
+    -- Fast Switch bind is blank by default; set via UI KeyPicker
+    -- Noclip Punch key is blank by default (set on toggle KeyPicker)
+    -- Noctyra Hub noclip punch: F on PC only (no toggle, no blank keybind)
     if input.KeyCode == Enum.KeyCode.F and not IS_MOBILE then
         doNoclipPunch()
     end
@@ -2326,9 +2483,9 @@ task.spawn(function()
         if SilentAimSettings.ShowSilentAimTarget and SilentAimSettings.Enabled then
             if currentTarget and currentTarget.Parent then
                 local Root = currentTarget.Parent and currentTarget.Parent.PrimaryPart or currentTarget
-                local vp2, on = WorldToViewportPoint(Camera, Root.Position)
+                local screenPos, on = getPositionOnScreen(Root.Position)
                 mouse_box.Visible = on
-                mouse_box.Position = Vector2.new(vp2.X, vp2.Y)
+                mouse_box.Position = screenPos
             else
                 mouse_box.Visible = false
                 mouse_box.Position = Vector2.new()
@@ -2451,4 +2608,4 @@ oldIndex = hookmetamethod(game, "__index", newcclosure(function(self, i)
     return oldIndex(self, i)
 end))
 
-print("NOCTYRA HUB loaded · made by spent")
+print("NOCTYRA HUB loaded · noctyra")
