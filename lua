@@ -121,6 +121,7 @@ local SilentAimSettings = {
     AutoshootEnabled = false,
     SpeedValue = 16, JumpPowerValue = 50,
     KorbloxEnabled = false, HeadlessEnabled = false,
+    AntiInvisibleEnabled = false,
     FastSwitchEnabled = false, FastSwitchDelay = 0.05,
     FastSwitchList = {"M9", "Revolver", "Remington 870", "MP5", "M4A1", "M700", "AK-47", "FAL"},
     FastSwitchHotkey = Enum.KeyCode.H, NoclipPunchEnabled = false,
@@ -210,7 +211,8 @@ local function _mkDraw(className)
     return d
 end
 
--- 6x6 tip ring + invert contrast
+-- 6x6 tip ring — permanent white (no invert / under-cursor sample)
+local CURSOR_WHITE = Color3.fromRGB(255, 255, 255)
 local cursorOuter = _mkDraw("Circle")
 cursorOuter.Radius = 3.5
 cursorOuter.Thickness = 1.5
@@ -219,6 +221,7 @@ cursorOuter.Filled = false
 cursorOuter.ZIndex = 100
 cursorOuter.Visible = not IS_MOBILE
 cursorOuter.Transparency = 1
+cursorOuter.Color = CURSOR_WHITE
 
 local cursorInner = _mkDraw("Circle")
 cursorInner.Radius = 3 -- ~6x6 footprint
@@ -228,27 +231,9 @@ cursorInner.Filled = false
 cursorInner.ZIndex = 101
 cursorInner.Visible = not IS_MOBILE
 cursorInner.Transparency = 1
+cursorInner.Color = CURSOR_WHITE
 
 local CURSOR_TIP_OFFSET = Vector2.new(0, 0)
-local function invertColor(c)
-    return Color3.new(1 - c.R, 1 - c.G, 1 - c.B)
-end
-local function sampleUnderCursor(screenPos)
-    local cam = workspace.CurrentCamera
-    if not cam then return Color3.fromRGB(255, 255, 255) end
-    local ray = cam:ViewportPointToRay(screenPos.X, screenPos.Y)
-    local params = RaycastParams.new()
-    params.FilterType = Enum.RaycastFilterType.Exclude
-    local char = LocalPlayer.Character
-    if char then params.FilterDescendantsInstances = { char } end
-    local result = workspace:Raycast(ray.Origin, ray.Direction * 500, params)
-    if result and result.Instance and result.Instance:IsA("BasePart") then
-        return result.Instance.Color
-    end
-    return Color3.fromRGB(40, 40, 48)
-end
-
-local cursorGui = nil
 local cursorConnection = RenderStepped:Connect(function()
     if IS_MOBILE then
         cursorOuter.Visible = false
@@ -259,16 +244,10 @@ local cursorConnection = RenderStepped:Connect(function()
     local tip = Vector2.new(mouseLoc.X + CURSOR_TIP_OFFSET.X, mouseLoc.Y + CURSOR_TIP_OFFSET.Y)
     cursorOuter.Position = tip
     cursorInner.Position = tip
+    cursorOuter.Color = CURSOR_WHITE
+    cursorInner.Color = CURSOR_WHITE
     cursorOuter.Visible = true
     cursorInner.Visible = true
-    local sample = sampleUnderCursor(tip)
-    local inv = invertColor(sample)
-    cursorOuter.Color = inv
-    cursorInner.Color = Color3.new(
-        math.clamp(sample.R * 0.35 + inv.R * 0.65, 0, 1),
-        math.clamp(sample.G * 0.35 + inv.G * 0.65, 0, 1),
-        math.clamp(sample.B * 0.35 + inv.B * 0.65, 0, 1)
-    )
 end)
 
 local mouse_box = _mkDraw("Square")
@@ -761,6 +740,117 @@ LocalPlayer.CharacterAdded:Connect(function(char)
     if SilentAimSettings.FastSwitchEnabled then startFastSwitch() end
 end)
 
+-- ===================== ANTI-INVISIBLE (Precision Hub) =====================
+-- Zeroes weight on non-whitelisted animation tracks played on other players
+-- (the common invisible-exploit path). Legitimate animations stay on the whitelist.
+local AntiInvisibleThreads = {}
+local AntiInvisibleConnections = {}
+local AntiInvisibleWhitelist = {
+    ["http://www.roblox.com/asset/?id=125750702"] = true,
+    ["http://www.roblox.com/asset/?id=128777973"] = true,
+    ["http://www.roblox.com/asset/?id=128853357"] = true,
+    ["http://www.roblox.com/asset/?id=129423030"] = true,
+    ["http://www.roblox.com/asset/?id=129423131"] = true,
+    ["http://www.roblox.com/asset/?id=129967390"] = true,
+    ["http://www.roblox.com/asset/?id=129967478"] = true,
+    ["http://www.roblox.com/asset/?id=178130996"] = true,
+    ["http://www.roblox.com/asset/?id=180426354"] = true,
+    ["http://www.roblox.com/asset/?id=180435571"] = true,
+    ["http://www.roblox.com/asset/?id=180435792"] = true,
+    ["http://www.roblox.com/asset/?id=180436148"] = true,
+    ["http://www.roblox.com/asset/?id=180436334"] = true,
+    ["http://www.roblox.com/asset/?id=182393478"] = true,
+    ["http://www.roblox.com/asset/?id=182435998"] = true,
+    ["http://www.roblox.com/asset/?id=182436842"] = true,
+    ["http://www.roblox.com/asset/?id=182436935"] = true,
+    ["http://www.roblox.com/asset/?id=182491037"] = true,
+    ["http://www.roblox.com/asset/?id=182491065"] = true,
+    ["http://www.roblox.com/asset/?id=182491248"] = true,
+    ["http://www.roblox.com/asset/?id=182491277"] = true,
+    ["http://www.roblox.com/asset/?id=182491368"] = true,
+    ["http://www.roblox.com/asset/?id=182491423"] = true,
+    ["rbxassetid://279227693"] = true,
+    ["rbxassetid://279229192"] = true,
+    ["rbxassetid://287112271"] = true,
+    ["rbxassetid://388723916"] = true,
+    ["rbxassetid://388726667"] = true,
+    ["rbxassetid://389472570"] = true,
+    ["rbxassetid://405194080"] = true,
+    ["rbxassetid://405212265"] = true,
+    ["rbxassetid://481088553"] = true,
+    ["rbxassetid://481089053"] = true,
+    ["rbxassetid://484200742"] = true,
+    ["rbxassetid://484926359"] = true,
+    ["rbxassetid://83690472549256"] = true,
+    ["rbxassetid://107176344504758"] = true,
+    ["rbxassetid://111090572475133"] = true,
+    ["rbxassetid://113267949064300"] = true,
+    ["rbxassetid://131326339350805"] = true,
+    ["rbxassetid://18665825805"] = true,
+    ["rbxassetid://215384594"] = true,
+}
+
+pcall(function()
+    for _, animation in ipairs(ReplicatedStorage:GetDescendants()) do
+        if animation:IsA("Animation") then
+            AntiInvisibleWhitelist[animation.AnimationId] = true
+        end
+    end
+end)
+
+local function watchAnimationTrack(track)
+    local animationId = track.Animation and track.Animation.AnimationId
+    if not animationId or AntiInvisibleWhitelist[animationId] then return end
+    if AntiInvisibleThreads[track] then
+        task.cancel(AntiInvisibleThreads[track])
+    end
+    AntiInvisibleThreads[track] = task.spawn(function()
+        repeat
+            track:AdjustWeight(0, 0)
+            task.wait()
+        until not (track.IsPlaying and SilentAimSettings.AntiInvisibleEnabled)
+        AntiInvisibleThreads[track] = nil
+    end)
+end
+
+local function hookCharacterAnimations(character)
+    local humanoid = character:WaitForChild("Humanoid", 5)
+    if not humanoid then return end
+    local animator = humanoid:WaitForChild("Animator", 5)
+    if not animator then return end
+
+    local connection = animator.AnimationPlayed:Connect(function(track)
+        if SilentAimSettings.AntiInvisibleEnabled then
+            watchAnimationTrack(track)
+        end
+    end)
+    AntiInvisibleConnections[character] = connection
+
+    for _, track in ipairs(animator:GetPlayingAnimationTracks()) do
+        if SilentAimSettings.AntiInvisibleEnabled then
+            watchAnimationTrack(track)
+        end
+    end
+end
+
+local function hookPlayerAnimations(plr)
+    if plr == LocalPlayer then return end
+    if plr.Character then
+        task.spawn(hookCharacterAnimations, plr.Character)
+    end
+    plr.CharacterAdded:Connect(function(character)
+        task.spawn(hookCharacterAnimations, character)
+    end)
+end
+
+for _, plr in ipairs(Players:GetPlayers()) do
+    hookPlayerAnimations(plr)
+end
+Players.PlayerAdded:Connect(hookPlayerAnimations)
+
+getgenv().SetAntiInvisibleEnabled = function(v)
+    SilentAimSettings.AntiInvisibleEnabled = v == true
+end
 
 -- ===================== NOTIFY =====================
 local Library = nil
@@ -1049,7 +1139,16 @@ end)
 getgenv().SilentAimSettings = SilentAimSettings
 
 -- ===================== NOCTYRA HUB UI =====================
-local HUB_ICON_ASSET_ID = 126567038754930
+-- Window header logo
+-- User asset: 126567038754930
+-- Obsidian GetCustomIcon only accepts rbxassetid:// OR rbxasset://path/with/slash —
+-- bare "rbxasset://123" fails validation and leaves Image empty. We pass rbxassetid://
+-- to CreateWindow and force-apply the ImageLabel after.
+-- Image id (not Decal id). ImageLabels need the Image asset.
+-- Decal 126567038754930 → Image 72502221775210
+local HUB_ICON_NUMERIC = "72502221775210"
+local HUB_ICON_ASSET_ID = "rbxassetid://" .. HUB_ICON_NUMERIC
+local HUB_ICON_SIZE = UDim2.fromOffset(30, 30)
 
 local function computeWindowSize()
     local cam = workspace.CurrentCamera
@@ -1075,9 +1174,6 @@ local function loadUI()
     getgenv().Library = Library
     pcall(function() loadstring(game:HttpGet(repo .. "addons/ThemeManager.lua"))() end)
     pcall(function() loadstring(game:HttpGet(repo .. "addons/SaveManager.lua"))() end)
-
-    -- Lucide icon module: majesko fork's default URL 404s, so load known working sources
-    -- Keep sidebar compact = icon-only (no "Icon + Tab Name" labels)
     pcall(function()
         local iconUrls = {
             "https://raw.githubusercontent.com/deividcomsono/lucide-roblox-direct/refs/heads/main/source.lua",
@@ -1117,6 +1213,7 @@ local function loadUI()
         FooterLeft = "V1",
         FooterRight = "noctyra",
         Icon = HUB_ICON_ASSET_ID,
+        IconSize = HUB_ICON_SIZE,
         NotifySide = "Right",
         ShowCustomCursor = false,
         Size = UDim2.fromOffset(winW, winH),
@@ -1128,6 +1225,68 @@ local function loadUI()
         Font = Enum.Font.Gotham,
         ToggleKeybind = Enum.KeyCode.RightShift,
     })
+
+    -- Force header logo visible (bypass Obsidian GetCustomIcon validation)
+    task.defer(function()
+        pcall(function()
+            local url = HUB_ICON_ASSET_ID -- rbxassetid://72502221775210 (image)
+            local sg = Library.ScreenGui
+            if not sg then return end
+
+            local function paint(img)
+                if not img or not (img:IsA("ImageLabel") or img:IsA("ImageButton")) then return end
+                img.Image = url
+                img.ImageRectOffset = Vector2.zero
+                img.ImageRectSize = Vector2.zero
+                img.ImageTransparency = 0
+                img.BackgroundTransparency = 1
+                img.ScaleType = Enum.ScaleType.Fit
+                img.Visible = true
+                img.Size = HUB_ICON_SIZE
+            end
+
+            local painted = false
+            -- 1) TitleHolder icon (Obsidian default slot)
+            for _, d in ipairs(sg:GetDescendants()) do
+                if d:IsA("ImageLabel") and d.Parent and d.Parent.Name == "TitleHolder" then
+                    paint(d)
+                    painted = true
+                end
+            end
+
+            -- 2) If TitleHolder had no ImageLabel, create one
+            if not painted then
+                for _, d in ipairs(sg:GetDescendants()) do
+                    if d.Name == "TitleHolder" and d:IsA("Frame") then
+                        local img = Instance.new("ImageLabel")
+                        img.Name = "NoctyraLogo"
+                        img.BackgroundTransparency = 1
+                        img.Size = HUB_ICON_SIZE
+                        img.Image = url
+                        img.ScaleType = Enum.ScaleType.Fit
+                        img.LayoutOrder = -1
+                        img.Parent = d
+                        painted = true
+                        break
+                    end
+                end
+            end
+
+            -- 3) Last resort: any empty small ImageLabel in the top bar
+            if not painted then
+                for _, d in ipairs(sg:GetDescendants()) do
+                    if d:IsA("ImageLabel") then
+                        local sx = d.AbsoluteSize.X
+                        if sx > 0 and sx <= 48 and (d.Image == "" or d.Image == "rbxassetid://0") then
+                            paint(d)
+                            painted = true
+                            break
+                        end
+                    end
+                end
+            end
+        end)
+    end)
 
     -- Footer layout: left V1 · middle NOCTYRA HUB (bold) · right noctyra
     task.defer(function()
@@ -1857,6 +2016,23 @@ local function loadUI()
         local c = LocalPlayer.Character
         if v and c then applyHeadless(c) end
     end)
+    addToggle(pl, "PL_AntiInvis", "Anti Invisible", SilentAimSettings.AntiInvisibleEnabled == true, function(v)
+        SilentAimSettings.AntiInvisibleEnabled = v == true
+        -- re-scan currently playing tracks when enabled
+        if v then
+            for _, plr in ipairs(Players:GetPlayers()) do
+                if plr ~= LocalPlayer and plr.Character then
+                    local hum = plr.Character:FindFirstChildOfClass("Humanoid")
+                    local animator = hum and hum:FindFirstChildOfClass("Animator")
+                    if animator then
+                        for _, track in ipairs(animator:GetPlayingAnimationTracks()) do
+                            watchAnimationTrack(track)
+                        end
+                    end
+                end
+            end
+        end
+    end)
     pl:AddLabel("Noclip Punch — F (PC only)")
 
     local we = Tabs.Player:AddRightGroupbox("Teleports")
@@ -2123,9 +2299,9 @@ UserInputService.InputBegan:Connect(function(input, processed)
     if input.KeyCode == Enum.KeyCode.RightShift then
         pcall(function() if Library and Library.Toggle then Library:Toggle() end end)
     end
-    -- Fast Switch bind is blank by default; set via UI KeyPicker
-    -- Noclip Punch key is blank by default (set on toggle KeyPicker)
-    -- Noctyra Hub noclip punch: F on PC only (no toggle, no blank keybind)
+    -- fast switch bind is blank by default; set via UI KeyPicker
+    -- noclip punch key is blank by default (set on toggle KeyPicker)
+    -- noctyra hub noclip punch: F on PC only (no toggle, no blank keybind)
     if input.KeyCode == Enum.KeyCode.F and not IS_MOBILE then
         doNoclipPunch()
     end
