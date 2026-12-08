@@ -134,15 +134,9 @@ local SilentAimSettings = {
     WorldGradient = false,
     -- blank hotkeys (user binds in UI); nil/None = unbound
     Hotkeys = {},
-    -- Macros (Lua approximations of ORB-style helpers — not OS macros)
+    -- Sprint only (kept from ORB macro port)
     MacroSprintMode = "Off", -- Off | Toggle | Always
     MacroSprintActive = false,
-    MacroSpinEnabled = false,
-    MacroSpinSpeed = 20, -- deg/sec scale
-    MacroSmartCrouch = false,
-    MacroAutoComboDelay = 0.08,
-    MacroAutoComboShotgun = "Remington 870",
-    MacroAutoComboRifle = "M4A1",
 }
 
 getgenv().SilentAimSettings = SilentAimSettings
@@ -1300,17 +1294,13 @@ end)
 getgenv().SilentAimSettings = SilentAimSettings
 
 
--- ===================== MACROS (Lua approximations) =====================
--- These are in-game helpers. They are NOT OS-level ORBPLM clones.
--- No process freeze, no lag switch, no real mouse-driver spin.
+-- ===================== SPRINT =====================
+-- Kept from ORB macro port. Other macros removed.
 
 local VIM = nil
 pcall(function() VIM = game:GetService("VirtualInputManager") end)
 
-local macroSpinConn = nil
 local macroSprintConn = nil
-local macroAutoBusy = false
-local macroArmoryBusy = false
 
 local function macroNotify(msg)
     pcall(function()
@@ -1324,69 +1314,6 @@ local function sendKey(key, down)
     if not VIM then return end
     pcall(function()
         VIM:SendKeyEvent(down, key, false, game)
-    end)
-end
-
-local function sendClick()
-    if not VIM then return end
-    pcall(function()
-        local vp = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize
-        local x = vp and (vp.X / 2) or 0
-        local y = vp and (vp.Y / 2) or 0
-        VIM:SendMouseButtonEvent(x, y, 0, true, game, 1)
-        VIM:SendMouseButtonEvent(x, y, 0, false, game, 1)
-    end)
-end
-
-local function findGunTool(name)
-    local char = LocalPlayer.Character
-    local bp = LocalPlayer:FindFirstChildOfClass("Backpack")
-    if char then
-        local t = char:FindFirstChild(name)
-        if t and t:IsA("Tool") then return t end
-    end
-    if bp then
-        local t = bp:FindFirstChild(name)
-        if t and t:IsA("Tool") then return t end
-    end
-    return nil
-end
-
-local function equipTool(tool)
-    if not tool then return false end
-    local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
-    if not hum then return false end
-    pcall(function() hum:EquipTool(tool) end)
-    return true
-end
-
-local function stopMacroSpin()
-    if macroSpinConn then
-        pcall(function() macroSpinConn:Disconnect() end)
-        macroSpinConn = nil
-    end
-    SilentAimSettings.MacroSpinEnabled = false
-end
-
-local function startMacroSpin()
-    stopMacroSpin()
-    SilentAimSettings.MacroSpinEnabled = true
-    macroSpinConn = RunService.RenderStepped:Connect(function(dt)
-        if not SilentAimSettings.MacroSpinEnabled then return end
-        local cam = workspace.CurrentCamera
-        if not cam then return end
-        local speed = tonumber(SilentAimSettings.MacroSpinSpeed) or 20
-        pcall(function()
-            cam.CFrame = cam.CFrame * CFrame.Angles(0, math.rad(speed * 12 * dt), 0)
-        end)
-    end)
-end
-
-local function doMacroRotation()
-    local cam = workspace.CurrentCamera
-    if not cam then return end
-    pcall(function()
-        cam.CFrame = cam.CFrame * CFrame.Angles(0, math.pi, 0)
     end)
 end
 
@@ -1426,7 +1353,6 @@ local function toggleMacroSprint()
     macroNotify(SilentAimSettings.MacroSprintActive and "Sprint ON" or "Sprint OFF")
 end
 
--- keep Always sprint alive across respawn / speed changes
 if not macroSprintConn then
     macroSprintConn = RunService.Heartbeat:Connect(function()
         local mode = SilentAimSettings.MacroSprintMode or "Off"
@@ -1436,91 +1362,11 @@ if not macroSprintConn then
     end)
 end
 
-local function doMacroAutoCombo()
-    if macroAutoBusy then return end
-    macroAutoBusy = true
-    task.spawn(function()
-        local ok, err = pcall(function()
-            local delaySec = tonumber(SilentAimSettings.MacroAutoComboDelay) or 0.08
-            local sgName = SilentAimSettings.MacroAutoComboShotgun or "Remington 870"
-            local rfName = SilentAimSettings.MacroAutoComboRifle or "M4A1"
-            local sg = findGunTool(sgName)
-            local rf = findGunTool(rfName)
-            if not sg and not rf then
-                macroNotify("Auto Combo: guns not in inventory")
-                return
-            end
-            if sg then
-                equipTool(sg)
-                task.wait(delaySec)
-                pcall(function() if sg.Activate then sg:Activate() end end)
-                sendClick()
-                task.wait(delaySec)
-            end
-            if rf then
-                equipTool(rf)
-                task.wait(delaySec)
-                pcall(function() if rf.Activate then rf:Activate() end end)
-                sendClick()
-            end
-        end)
-        macroAutoBusy = false
-        if not ok then
-            macroNotify("Auto Combo failed")
-        end
-    end)
-end
-
-local function doMacroArmoryGlitch()
-    if macroArmoryBusy then return end
-    macroArmoryBusy = true
-    task.spawn(function()
-        pcall(function()
-            local cam = workspace.CurrentCamera
-            if not cam then return end
-            -- rapid diagonal camera nudge + click spam (armory pickup assist)
-            for _ = 1, 40 do
-                cam.CFrame = cam.CFrame * CFrame.Angles(math.rad(-3), math.rad(2), 0)
-                sendClick()
-                task.wait(0.001)
-            end
-        end)
-        macroArmoryBusy = false
-        macroNotify("Armory glitch pulse done")
-    end)
-end
-
--- Smart Crouch: when player presses Ctrl/C, reload-all once
-UserInputService.InputBegan:Connect(function(input, processed)
-    if processed then return end
-    if not SilentAimSettings.MacroSmartCrouch then return end
-    if input.KeyCode == Enum.KeyCode.LeftControl or input.KeyCode == Enum.KeyCode.C then
-        if getgenv().ShuffleReload then
-            task.defer(function()
-                pcall(getgenv().ShuffleReload)
-            end)
-        end
-    end
-end)
-
 getgenv().NoctyraMacros = {
-    Rotation = doMacroRotation,
-    ToggleSpin = function()
-        if SilentAimSettings.MacroSpinEnabled then
-            stopMacroSpin()
-            macroNotify("Spin OFF")
-        else
-            startMacroSpin()
-            macroNotify("Spin ON")
-        end
-    end,
-    StopSpin = stopMacroSpin,
-    StartSpin = startMacroSpin,
     ToggleSprint = toggleMacroSprint,
     ApplySprint = applyMacroSprintState,
-    AutoCombo = doMacroAutoCombo,
-    ArmoryGlitch = doMacroArmoryGlitch,
 }
+
 
 -- ===================== NOCTYRA HUB UI =====================
 -- Window header logo
@@ -2448,11 +2294,10 @@ local function loadUI()
     we:AddButton({ Text = "TP Gate", Func = function() getgenv().NoctyraTeleports.Gate() end })
     we:AddButton({ Text = "TP Armory", Func = function() getgenv().NoctyraTeleports.Armory() end })
 
-    -- Macros (Lua approximations — not ORB OS macros)
-    local mac = Tabs.Player:AddLeftGroupbox("Macros")
-    mac:AddLabel("In-game helpers · not OS freeze/lag")
+    -- Sprint (kept from ORB macro port)
+    local mac = Tabs.Player:AddLeftGroupbox("Sprint")
+    mac:AddLabel("Sprint modes")
 
-    -- Sprint mode exclusive toggles
     do
         local modes = { "Off", "Toggle", "Always" }
         local ids = {}
@@ -2508,89 +2353,6 @@ local function loadUI()
     end
     registerHotkeyAction("MacroSprint", function()
         if getgenv().NoctyraMacros then getgenv().NoctyraMacros.ToggleSprint() end
-    end)
-
-    addToggleHK(mac, "MAC_Spin", "Spin (camera)", SilentAimSettings.MacroSpinEnabled == true, function(v)
-        if v then
-            if getgenv().NoctyraMacros then getgenv().NoctyraMacros.StartSpin() end
-        else
-            if getgenv().NoctyraMacros then getgenv().NoctyraMacros.StopSpin() end
-        end
-    end, "MacroSpin")
-
-    mac:AddSlider("MAC_SpinSpeed", {
-        Text = "Spin Speed",
-        Default = tonumber(SilentAimSettings.MacroSpinSpeed) or 20,
-        Min = 5, Max = 80, Rounding = 0,
-        Callback = function(v) SilentAimSettings.MacroSpinSpeed = v end,
-    })
-
-    SilentAimSettings.Hotkeys["MacroRotation"] = SilentAimSettings.Hotkeys["MacroRotation"] or "None"
-    local rotLbl = mac:AddLabel("Rotation 180")
-    if rotLbl and rotLbl.AddKeyPicker then
-        rotLbl:AddKeyPicker("MacroRotation_HK", {
-            Text = "Hotkey", Default = "None", Mode = "Press", SyncToggleState = false,
-            Callback = function()
-                if getgenv().NoctyraMacros then getgenv().NoctyraMacros.Rotation() end
-            end,
-            ChangedCallback = function(key)
-                local name = typeof(key) == "EnumItem" and key.Name or tostring(key or "None")
-                if name == "" or name == "nil" then name = "None" end
-                SilentAimSettings.Hotkeys["MacroRotation"] = name
-            end,
-        })
-    end
-    registerHotkeyAction("MacroRotation", function()
-        if getgenv().NoctyraMacros then getgenv().NoctyraMacros.Rotation() end
-    end)
-
-    SilentAimSettings.Hotkeys["MacroAutoCombo"] = SilentAimSettings.Hotkeys["MacroAutoCombo"] or "None"
-    local acLbl = mac:AddLabel("Auto Combo")
-    if acLbl and acLbl.AddKeyPicker then
-        acLbl:AddKeyPicker("MacroAutoCombo_HK", {
-            Text = "Hotkey", Default = "None", Mode = "Press", SyncToggleState = false,
-            Callback = function()
-                if getgenv().NoctyraMacros then getgenv().NoctyraMacros.AutoCombo() end
-            end,
-            ChangedCallback = function(key)
-                local name = typeof(key) == "EnumItem" and key.Name or tostring(key or "None")
-                if name == "" or name == "nil" then name = "None" end
-                SilentAimSettings.Hotkeys["MacroAutoCombo"] = name
-            end,
-        })
-    end
-    registerHotkeyAction("MacroAutoCombo", function()
-        if getgenv().NoctyraMacros then getgenv().NoctyraMacros.AutoCombo() end
-    end)
-
-    mac:AddSlider("MAC_ACDelay", {
-        Text = "Combo Delay x100",
-        Default = math.floor((tonumber(SilentAimSettings.MacroAutoComboDelay) or 0.08) * 100),
-        Min = 2, Max = 30, Rounding = 0,
-        Callback = function(v) SilentAimSettings.MacroAutoComboDelay = v / 100 end,
-    })
-
-    addToggle(mac, "MAC_SmartCrouch", "Smart Crouch (reload on Ctrl/C)", SilentAimSettings.MacroSmartCrouch == true, function(v)
-        SilentAimSettings.MacroSmartCrouch = v == true
-    end)
-
-    SilentAimSettings.Hotkeys["MacroArmory"] = SilentAimSettings.Hotkeys["MacroArmory"] or "None"
-    local arLbl = mac:AddLabel("Armory Glitch")
-    if arLbl and arLbl.AddKeyPicker then
-        arLbl:AddKeyPicker("MacroArmory_HK", {
-            Text = "Hotkey", Default = "None", Mode = "Press", SyncToggleState = false,
-            Callback = function()
-                if getgenv().NoctyraMacros then getgenv().NoctyraMacros.ArmoryGlitch() end
-            end,
-            ChangedCallback = function(key)
-                local name = typeof(key) == "EnumItem" and key.Name or tostring(key or "None")
-                if name == "" or name == "nil" then name = "None" end
-                SilentAimSettings.Hotkeys["MacroArmory"] = name
-            end,
-        })
-    end
-    registerHotkeyAction("MacroArmory", function()
-        if getgenv().NoctyraMacros then getgenv().NoctyraMacros.ArmoryGlitch() end
     end)
 
     -- VISUALS
@@ -3050,4 +2812,4 @@ oldIndex = hookmetamethod(game, "__index", newcclosure(function(self, i)
     return oldIndex(self, i)
 end))
 
-print("NOCTYRA HUB loaded · noctyra")
+print("NOCTYRA HUB loaded · made by @6vnzr")
