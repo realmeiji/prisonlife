@@ -12,49 +12,106 @@ local Camera      = workspace.CurrentCamera
 local Mouse       = LocalPlayer:GetMouse()
 local IS_MOBILE   = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
 
+-- ── NPC name whitelist ────────────────────────────────────────────────────────
+-- Exact model names. Stored as a set for O(1) lookup.
+local NPC_NAMES = {
+    -- base
+    ["Zombie"]              = true, ["Fast Zombie"]          = true,
+    ["Explosive Zombie"]    = true, ["Slime"]                = true,
+    ["Sand Monster"]        = true, ["Ice Zombie"]           = true,
+    ["Lava Zombie"]         = true, ["Void Slime"]           = true,
+    ["Vampire"]             = true, ["Ghost"]                = true,
+    ["Angel"]               = true, ["Demon"]                = true,
+    ["Archangel"]           = true, ["Beast"]                = true,
+    ["Crystal"]             = true, ["Santa"]                = true,
+    ["Predator Zombie"]     = true,
+    -- tank
+    ["Tank Zombie"]         = true, ["Tank Fast Zombie"]     = true,
+    ["Tank Explosive Zombie"]= true,["Tank Slime"]           = true,
+    ["Tank Sand Monster"]   = true, ["Tank Ice Zombie"]      = true,
+    ["Tank Lava Zombie"]    = true, ["Tank Void Slime"]      = true,
+    ["Tank Vampire"]        = true, ["Tank Ghost"]           = true,
+    ["Tank Angel"]          = true, ["Tank Demon"]           = true,
+    ["Tank Archangel"]      = true, ["Tank Beast"]           = true,
+    ["Tank Crystal"]        = true, ["Tank Santa"]           = true,
+    ["Tank Alien"]          = true, ["Tank Monsters"]        = true,
+    -- enraged
+    ["Enraged Zombie"]      = true, ["Enraged Fast Zombie"]  = true,
+    ["Enraged Explosive Zombie"]= true,["Enraged Slime"]     = true,
+    ["Enraged Sand Monster"]= true, ["Enraged Ice Zombie"]   = true,
+    ["Enraged Lava Zombie"] = true, ["Enraged Void Slime"]   = true,
+    ["Enraged Vampire"]     = true, ["Enraged Ghost"]        = true,
+    ["Enraged Angel"]       = true, ["Enraged Demon"]        = true,
+    ["Enraged Archangel"]   = true, ["Enraged Beast"]        = true,
+    ["Enraged Crystal"]     = true, ["Enraged Santa"]        = true,
+    ["Enraged Alien"]       = true,
+    -- aliens
+    ["Alien"]               = true, ["Fast Alien"]           = true,
+    ["Explosive Alien"]     = true,
+    ["Tank Fast Alien"]     = true, ["Tank Explosive Alien"] = true,
+    ["Enraged Fast Alien"]  = true, ["Enraged Explosive Alien"]= true,
+    -- pumpkin
+    ["Pumpkin Zombie"]      = true, ["Fast Pumpkin Zombie"]  = true,
+    ["Explosive Pumpkin Zombie"]= true,["Ice Pumpkin Zombie"]= true,
+    ["Lava Pumpkin Zombie"] = true,
+    ["Tank Pumpkin Zombie"] = true, ["Tank Fast Pumpkin Zombie"]= true,
+    ["Tank Explosive Pumpkin Zombie"]= true,["Tank Ice Pumpkin Zombie"]= true,
+    ["Tank Lava Pumpkin Zombie"]= true,
+    ["Enraged Pumpkin Zombie"]= true,["Enraged Fast Pumpkin Zombie"]= true,
+    ["Enraged Explosive Pumpkin Zombie"]= true,["Enraged Ice Pumpkin Zombie"]= true,
+    ["Enraged Lava Pumpkin Zombie"]= true,
+    -- elf
+    ["Elf"]                 = true, ["Fast Elf"]             = true,
+    ["Explosive Elf"]       = true,
+    ["Tank Elf"]            = true, ["Tank Fast Elf"]        = true,
+    ["Tank Explosive Elf"]  = true,
+    ["Enraged Elf"]         = true, ["Enraged Fast Elf"]     = true,
+    ["Enraged Explosive Elf"]= true,
+    -- bosses / waves
+    ["Mega Tank"]           = true, ["King Slime"]           = true,
+    ["Dark Ghost"]          = true, ["Demon Overlord"]       = true,
+    ["Dragon Beast"]        = true, ["Alien Leader"]         = true,
+    -- wave labels (models may use these names)
+    ["Elves"]               = true, ["Elf Raiders"]          = true,
+    ["Wingmen"]             = true, ["Aliens"]               = true,
+    ["Zombie Horde"]        = true, ["Tank Monsters"]        = true,
+    ["Enraged Monsters"]    = true,
+}
+getgenv().NoctyraNPCNames = NPC_NAMES  -- expose so Sam can add names at runtime
+
+local function isTargetNPC(name)
+    return NPC_NAMES[name] == true
+end
+
 -- ── settings ──────────────────────────────────────────────────────────────────
 local Settings = {
-    -- aim
-    Enabled             = false,
-    TeamCheck           = true,
-    FriendCheck         = true,
-    VisibleCheck        = false,
-    ForcefieldCheck     = true,
-    TargetPlayers       = true,
-    TargetNPCs          = true,
-    TargetPart          = "Head",
-    Method              = "Raycast",
-    FOVRadius           = 120,
-    FOVVisible          = true,
-    FOVCenter           = false,
-    MaxRange            = 0,
-    HitChance           = 100,
-    Smoothing           = 0,
-    Prediction          = true,
-    PredictionMultiplier= 0.165,
-    StickyTarget        = true,
-    StickyTimeout       = 0.35,
-    PriorityPart        = true,
+    Enabled              = false,
+    ForcefieldCheck      = true,
+    VisibleCheck         = false,
+    TargetPart           = "Head",
+    Method               = "Raycast",
+    FOVRadius            = 120,
+    FOVVisible           = true,
+    FOVCenter            = false,
+    MaxRange             = 0,
+    HitChance            = 100,
+    Smoothing            = 0,
+    Prediction           = true,
+    PredictionMultiplier = 0.165,
+    StickyTarget         = true,
+    StickyTimeout        = 0.35,
+    PriorityPart         = true,
     -- esp
-    ESP_Enabled         = false,
-    ESP_TeamColors      = true,
-    ESP_Highlight       = true,
-    ESP_Name            = true,
-    ESP_Health          = true,
-    ESP_Trace           = false,
-    ESP_MaxDistance     = 2000,
-    ESP_HighlightColor  = Color3.fromRGB(255, 182, 193),
-    ESP_NameColor       = Color3.fromRGB(255, 255, 255),
-    ESP_TraceColor      = Color3.fromRGB(255, 255, 255),
+    ESP_Enabled          = false,
+    ESP_Highlight        = true,
+    ESP_Name             = true,
+    ESP_Health           = true,
+    ESP_Trace            = false,
+    ESP_MaxDistance      = 2000,
+    ESP_HighlightColor   = Color3.fromRGB(255, 182, 193),
+    ESP_NameColor        = Color3.fromRGB(255, 255, 255),
 }
 getgenv().SilentAimSettings = Settings
-
--- ── whitelist ─────────────────────────────────────────────────────────────────
-local Whitelist = {}
-getgenv().SilentAimWhitelist = Whitelist
-local function isWhitelisted(name)
-    return name and Whitelist[string.lower(name)] == true
-end
 
 -- ── drawing helpers ───────────────────────────────────────────────────────────
 local function mkDraw(class)
@@ -94,17 +151,15 @@ mouseBox.Filled    = false
 -- ── aim state ─────────────────────────────────────────────────────────────────
 local currentTarget      = nil
 local currentTargetModel = nil
-local currentTargetIsNPC = false
 local stickyUntil        = 0
 local smoothedPos        = nil
 local MAX_SMOOTH_TIME    = 1.4
 
--- ── NPC cache — updated via signals, NOT every frame ─────────────────────────
--- key = Model, value = true
--- Only live (Humanoid.Health > 0) NPCs (non-player characters) tracked here.
--- Player characters are enumerated via Players:GetPlayers() (cheap, authoritative).
-local npcCache    = {}  -- [Model] = true
-local npcConns    = {}  -- [Model] = {humanoidConn, removingConn}
+-- ── NPC cache ─────────────────────────────────────────────────────────────────
+-- Signal-driven. Only models whose .Name is in NPC_NAMES get tracked.
+-- No GetDescendants every frame.
+local npcCache = {}   -- [Model] = true
+local npcConns = {}   -- [Model] = {diedConn, ancestryConn}
 
 local function dropNPC(model)
     if npcConns[model] then
@@ -114,26 +169,30 @@ local function dropNPC(model)
     npcCache[model] = nil
 end
 
+local function isPlayerChar(model)
+    for _, plr in ipairs(Players:GetPlayers()) do
+        if plr.Character == model then return true end
+    end
+    return false
+end
+
 local function tryAddNPC(desc)
     if not desc:IsA("Model") then return end
-    -- skip player characters
-    for _, plr in ipairs(Players:GetPlayers()) do
-        if plr.Character == desc then return end
-    end
+    if not isTargetNPC(desc.Name) then return end   -- name-filter — only listed mobs
+    if isPlayerChar(desc) then return end
     local hum = desc:FindFirstChildOfClass("Humanoid")
     if not hum or hum.Health <= 0 then return end
-    if isWhitelisted(desc.Name) then return end
+    if npcCache[desc] then return end                -- already tracked
 
     npcCache[desc] = true
-
-    local died = hum.Died:Connect(function() dropNPC(desc) end)
+    local died     = hum.Died:Connect(function() dropNPC(desc) end)
     local removing = desc.AncestryChanged:Connect(function(_, parent)
         if not parent then dropNPC(desc) end
     end)
     npcConns[desc] = {died, removing}
 end
 
--- scan once at startup
+-- startup scan
 for _, desc in ipairs(workspace:GetDescendants()) do
     task.defer(tryAddNPC, desc)
 end
@@ -148,27 +207,8 @@ workspace.DescendantRemoving:Connect(function(desc)
     end
 end)
 
--- keep player chars out of npcCache when they spawn/despawn
-Players.PlayerAdded:Connect(function(plr)
-    plr.CharacterAdded:Connect(function(char)
-        task.defer(function()
-            if npcCache[char] then dropNPC(char) end
-        end)
-    end)
-end)
-for _, plr in ipairs(Players:GetPlayers()) do
-    if plr.Character and npcCache[plr.Character] then
-        dropNPC(plr.Character)
-    end
-    plr.CharacterAdded:Connect(function(char)
-        task.defer(function()
-            if npcCache[char] then dropNPC(char) end
-        end)
-    end)
-end
-
 -- ── random part cycling ───────────────────────────────────────────────────────
-local RandomParts      = {"Head", "HumanoidRootPart", "Torso", "UpperTorso", "LowerTorso"}
+local RandomParts       = {"Head","HumanoidRootPart","Torso","UpperTorso","LowerTorso"}
 local currentRandomPart = "Head"
 task.spawn(function()
     while true do
@@ -217,21 +257,13 @@ local function hasForcefield(model)
     return model and model:FindFirstChildOfClass("ForceField") ~= nil
 end
 
-local function getTeamColor(player)
-    local ok, col = pcall(function()
-        if player.Team and player.Team.TeamColor then return player.Team.TeamColor.Color end
-        return Settings.ESP_HighlightColor
-    end)
-    return (ok and col) or Settings.ESP_HighlightColor
-end
-
 local function resolvePart(model)
     if not model then return nil end
     local name = getEffectivePart()
     local part = model:FindFirstChild(name)
     if part and part:IsA("BasePart") then return part end
     if Settings.PriorityPart then
-        for _, n in ipairs({"Head", "HumanoidRootPart", "UpperTorso", "Torso"}) do
+        for _, n in ipairs({"Head","HumanoidRootPart","UpperTorso","Torso"}) do
             part = model:FindFirstChild(n)
             if part and part:IsA("BasePart") then return part end
         end
@@ -246,72 +278,55 @@ end
 
 -- ── target acquisition ────────────────────────────────────────────────────────
 local function getClosestTarget()
-    if not Settings.Enabled then return nil, nil, false end
+    if not Settings.Enabled then return nil, nil end
 
-    local origin    = getAimOrigin()
-    local fov       = Settings.FOVRadius or 200
-    local maxRange  = tonumber(Settings.MaxRange) or 0
-    local localRoot = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+    local origin   = getAimOrigin()
+    local fov      = Settings.FOVRadius or 200
+    local maxRange = tonumber(Settings.MaxRange) or 0
+    local localRoot= LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
 
-    -- sticky
+    -- sticky window
     if Settings.StickyTarget and currentTarget and currentTarget.Parent and tick() < stickyUntil then
         if isValidLiving(currentTargetModel) then
             local screen, on = getPositionOnScreen(currentTarget.Position)
             if on and (screen - origin).Magnitude <= fov * 1.35 then
-                return currentTarget, currentTargetModel, currentTargetIsNPC
+                return currentTarget, currentTargetModel
             end
         end
     end
 
-    local bestPart, bestModel, bestIsNPC = nil, nil, false
+    local bestPart, bestModel = nil, nil
     local shortest = math.huge
 
-    local function consider(model, isNPC)
-        if not isValidLiving(model) then return end
-        if Settings.ForcefieldCheck and hasForcefield(model) then return end
+    for model in pairs(npcCache) do
+        if not isValidLiving(model) then dropNPC(model) continue end
+        if Settings.ForcefieldCheck and hasForcefield(model) then continue end
+
         local part = resolvePart(model)
-        if not part then return end
+        if not part then continue end
+
         if maxRange > 0 and localRoot then
-            if (part.Position - localRoot.Position).Magnitude > maxRange then return end
+            if (part.Position - localRoot.Position).Magnitude > maxRange then continue end
         end
+
         if Settings.VisibleCheck and not isVisible(
-            localRoot and localRoot.Position or Camera.CFrame.Position, part, model) then return end
+            localRoot and localRoot.Position or Camera.CFrame.Position, part, model) then continue end
+
         local screen, on = getPositionOnScreen(part.Position)
-        if not on then return end
+        if not on then continue end
+
         local dist = (screen - origin).Magnitude
         if dist <= fov and dist < shortest then
             shortest  = dist
             bestPart  = part
             bestModel = model
-            bestIsNPC = isNPC
-        end
-    end
-
-    if Settings.TargetPlayers then
-        for _, plr in ipairs(Players:GetPlayers()) do
-            if plr == LocalPlayer then continue end
-            if isWhitelisted(plr.Name) then continue end
-            if Settings.FriendCheck then
-                local ok, friend = pcall(function() return LocalPlayer:IsFriendsWith(plr.UserId) end)
-                if ok and friend then continue end
-            end
-            if Settings.TeamCheck and plr.Team and LocalPlayer.Team and plr.Team == LocalPlayer.Team then continue end
-            if plr.Character then consider(plr.Character, false) end
-        end
-    end
-
-    if Settings.TargetNPCs then
-        for model in pairs(npcCache) do
-            if not isWhitelisted(model.Name) then
-                consider(model, true)
-            end
         end
     end
 
     if bestPart then
         stickyUntil = tick() + (Settings.StickyTimeout or 0.35)
     end
-    return bestPart, bestModel, bestIsNPC
+    return bestPart, bestModel
 end
 
 -- ── prediction / smoothing ────────────────────────────────────────────────────
@@ -349,11 +364,10 @@ end)
 -- ── heartbeat: target lock ────────────────────────────────────────────────────
 RunService.Heartbeat:Connect(function()
     if Settings.Enabled then
-        currentTarget, currentTargetModel, currentTargetIsNPC = getClosestTarget()
+        currentTarget, currentTargetModel = getClosestTarget()
     else
         currentTarget      = nil
         currentTargetModel = nil
-        currentTargetIsNPC = false
         smoothedPos        = nil
     end
 end)
@@ -446,16 +460,13 @@ oldIndex = hookmetamethod(game, "__index", newcclosure(function(self, key)
 end))
 
 -- ── ESP ───────────────────────────────────────────────────────────────────────
--- Highlights are pooled: one Highlight instance per tracked model, parented once,
--- never re-created unless the model leaves. Drawing objects likewise.
-
-local espData     = {}   -- [model] = { name, hpbg, hp, trace, hl }
-local ESP_INTERVAL= 0.05 -- 20 fps is enough for wallhack info
+local espData     = {}
+local ESP_INTERVAL= 0.05
 local lastEsp     = 0
 
 local function createEsp()
-    local d     = {}
-    d.name      = mkDraw("Text")
+    local d        = {}
+    d.name         = mkDraw("Text")
     d.name.Center  = true
     d.name.Outline = true
     d.name.Size    = 13
@@ -472,7 +483,7 @@ local function createEsp()
     d.trace        = mkDraw("Line")
     d.trace.Thickness = 1
     d.trace.ZIndex    = 9
-    d.hl               = Instance.new("Highlight")
+    d.hl                     = Instance.new("Highlight")
     d.hl.FillTransparency    = 0.55
     d.hl.OutlineTransparency = 0
     d.hl.DepthMode           = Enum.HighlightDepthMode.AlwaysOnTop
@@ -506,17 +517,17 @@ local function updateESP()
         return
     end
 
-    local myRoot   = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
-    local camPos   = myRoot and myRoot.Position or Camera.CFrame.Position
-    local maxD     = Settings.ESP_MaxDistance
-    local vp       = Camera.ViewportSize
-    local seen     = {}
+    local myRoot = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+    local camPos = myRoot and myRoot.Position or Camera.CFrame.Position
+    local maxD   = Settings.ESP_MaxDistance
+    local vp     = Camera.ViewportSize
+    local seen   = {}
 
-    local function process(model, name, teamColor)
-        if not isValidLiving(model) then return end
+    for model in pairs(npcCache) do
+        if not isValidLiving(model) then continue end
         local root = model:FindFirstChild("HumanoidRootPart") or model.PrimaryPart
-        if not root then return end
-        if (root.Position - camPos).Magnitude > maxD then return end
+        if not root then continue end
+        if (root.Position - camPos).Magnitude > maxD then continue end
 
         seen[model] = true
 
@@ -532,7 +543,7 @@ local function updateESP()
 
         local hv = Camera:WorldToViewportPoint(headPos)
         local fv = Camera:WorldToViewportPoint(feetPos)
-        if hv.Z <= 0 and fv.Z <= 0 then hideEsp(d) return end
+        if hv.Z <= 0 and fv.Z <= 0 then hideEsp(d) continue end
 
         local hs   = Vector2.new(hv.X, hv.Y)
         local fs   = Vector2.new(fv.X, fv.Y)
@@ -543,9 +554,8 @@ local function updateESP()
         local dist = (root.Position - camPos).Magnitude
 
         local isLock = (currentTargetModel == model)
-        local col    = isLock and TARGET_LOCK or (teamColor or Settings.ESP_HighlightColor)
+        local col    = isLock and TARGET_LOCK or Settings.ESP_HighlightColor
 
-        -- highlight: only re-assign Adornee/Parent if model changed (avoid spam)
         if Settings.ESP_Highlight then
             if d.hl.Adornee ~= model then
                 d.hl.Adornee = model
@@ -559,11 +569,11 @@ local function updateESP()
         end
 
         if Settings.ESP_Name then
-            d.name.Visible   = true
-            d.name.Text      = string.format("%s [%d]%s", name, math.floor(dist), isLock and " ★" or "")
-            d.name.Color     = Settings.ESP_NameColor
-            d.name.Size      = math.clamp(14 - dist / 140, 9, 15)
-            d.name.Position  = Vector2.new(midX, topY - 16)
+            d.name.Visible  = true
+            d.name.Text     = string.format("%s [%d]%s", model.Name, math.floor(dist), isLock and " ★" or "")
+            d.name.Color    = Settings.ESP_NameColor
+            d.name.Size     = math.clamp(14 - dist / 140, 9, 15)
+            d.name.Position = Vector2.new(midX, topY - 16)
         else
             d.name.Visible = false
         end
@@ -599,34 +609,13 @@ local function updateESP()
         end
     end
 
-    for _, plr in ipairs(Players:GetPlayers()) do
-        if plr == LocalPlayer then continue end
-        if plr.Character then
-            local col = Settings.ESP_TeamColors and getTeamColor(plr) or nil
-            process(plr.Character, plr.Name, col)
-        end
-    end
-
-    if Settings.TargetNPCs then
-        for model in pairs(npcCache) do
-            process(model, model.Name, nil)
-        end
-    end
-
     for key in pairs(espData) do
         if not seen[key] then removeEsp(key) end
     end
 end
 
-Players.PlayerRemoving:Connect(function(plr)
-    task.defer(function()
-        if plr.Character then removeEsp(plr.Character) end
-    end)
-end)
-
--- ── render: FOV ring + mouseBox + ESP ────────────────────────────────────────
+-- ── render loop ───────────────────────────────────────────────────────────────
 RunService.RenderStepped:Connect(function()
-    -- FOV circle
     if Settings.FOVVisible and Settings.Enabled then
         fovCircle.Visible  = true
         fovCircle.Radius   = Settings.FOVRadius
@@ -636,7 +625,6 @@ RunService.RenderStepped:Connect(function()
         fovCircle.Visible = false
     end
 
-    -- target box overlay
     if Settings.Enabled and currentTarget and currentTarget.Parent then
         local scr, on    = getPositionOnScreen(currentTarget.Position)
         mouseBox.Visible = on
@@ -648,7 +636,6 @@ RunService.RenderStepped:Connect(function()
         mouseBox.Visible = false
     end
 
-    -- ESP throttled to ESP_INTERVAL
     local now = tick()
     if now - lastEsp >= ESP_INTERVAL then
         lastEsp = now
@@ -657,9 +644,6 @@ RunService.RenderStepped:Connect(function()
 end)
 
 -- ── OBSIDIAN UI ───────────────────────────────────────────────────────────────
--- Scheme set once before CreateWindow; no post-creation corner-radius pass.
--- Tab/groupbox API is called directly — no deferred patching loops.
-
 local Library = nil
 
 local function tryLoadUI()
@@ -673,7 +657,6 @@ local function tryLoadUI()
     end
     Library = Lib
 
-    -- lucide icons (best-effort)
     pcall(function()
         local iconUrls = {
             "https://raw.githubusercontent.com/deividcomsono/lucide-roblox-direct/refs/heads/main/source.lua",
@@ -694,7 +677,6 @@ local function tryLoadUI()
         end
     end)
 
-    -- scheme — set once, before CreateWindow
     Lib.Scheme.AccentColor     = Color3.fromRGB(255, 182, 193)
     Lib.Scheme.BackgroundColor = Color3.fromRGB(10,  13,  18)
     Lib.Scheme.MainColor       = Color3.fromRGB(18,  22,  30)
@@ -702,22 +684,20 @@ local function tryLoadUI()
 
     local Window = Lib:CreateWindow({
         Title         = "NOCTYRA",
-        Footer        = "universal · silent + esp",
+        Footer        = "npc · silent + esp",
         Center        = true,
         Size          = UDim2.fromOffset(520, 480),
         ToggleKeybind = Enum.KeyCode.RightShift,
         CornerRadius  = 8,
     })
 
-    -- ── Aim tab ───────────────────────────────────────────────────────────────
     local Main = Window:AddTab("Aim",     "crosshair")
     local Vis  = Window:AddTab("Visuals", "eye")
     local Set  = Window:AddTab("Settings","settings")
 
+    -- aim groupbox
     local g = Main:AddLeftGroupbox("Silent Aim")
-    g:AddToggle("SA_En",      { Text = "Enabled",        Default = false, Callback = function(v) Settings.Enabled       = v end })
-    g:AddToggle("SA_Players", { Text = "Target Players", Default = true,  Callback = function(v) Settings.TargetPlayers = v end })
-    g:AddToggle("SA_NPCs",    { Text = "Target NPCs",    Default = true,  Callback = function(v) Settings.TargetNPCs    = v end })
+    g:AddToggle("SA_En",    { Text = "Enabled", Default = false, Callback = function(v) Settings.Enabled = v end })
     g:AddDropdown("SA_Part", {
         Text    = "Target Part",
         Values  = {"Head","HumanoidRootPart","Torso","UpperTorso","Random"},
@@ -730,33 +710,31 @@ local function tryLoadUI()
         Default = "Raycast",
         Callback = function(v) Settings.Method = v end,
     })
-    g:AddSlider("SA_Hit",    { Text = "Hit Chance",           Default = 100, Min = 0,   Max = 100, Rounding = 0, Callback = function(v) Settings.HitChance = v end })
-    g:AddSlider("SA_Smooth", { Text = "Smoothing",            Default = 0,   Min = 0,   Max = 100, Rounding = 0, Callback = function(v) Settings.Smoothing  = v / 100 end })
-    g:AddToggle("SA_Pred",   { Text = "Prediction",           Default = true, Callback = function(v) Settings.Prediction = v end })
-    g:AddSlider("SA_PredM",  { Text = "Prediction Mult x1000",Default = 165, Min = 0,   Max = 400, Rounding = 0, Callback = function(v) Settings.PredictionMultiplier = v / 1000 end })
-    g:AddToggle("SA_Sticky", { Text = "Sticky Target",        Default = true, Callback = function(v) Settings.StickyTarget = v end })
+    g:AddSlider("SA_Hit",   { Text = "Hit Chance",            Default = 100, Min = 0,   Max = 100, Rounding = 0, Callback = function(v) Settings.HitChance = v end })
+    g:AddSlider("SA_Smooth",{ Text = "Smoothing",             Default = 0,   Min = 0,   Max = 100, Rounding = 0, Callback = function(v) Settings.Smoothing  = v / 100 end })
+    g:AddToggle("SA_Pred",  { Text = "Prediction",            Default = true, Callback = function(v) Settings.Prediction = v end })
+    g:AddSlider("SA_PredM", { Text = "Prediction Mult x1000", Default = 165, Min = 0,   Max = 400, Rounding = 0, Callback = function(v) Settings.PredictionMultiplier = v / 1000 end })
+    g:AddToggle("SA_Sticky",{ Text = "Sticky Target",         Default = true, Callback = function(v) Settings.StickyTarget = v end })
 
+    -- filters groupbox
     local f = Main:AddRightGroupbox("Filters / FOV")
-    f:AddToggle("SA_Team",   { Text = "Team Check",       Default = true,  Callback = function(v) Settings.TeamCheck        = v end })
-    f:AddToggle("SA_Friend", { Text = "Friend Check",     Default = true,  Callback = function(v) Settings.FriendCheck      = v end })
-    f:AddToggle("SA_Vis",    { Text = "Visible Check",    Default = false, Callback = function(v) Settings.VisibleCheck     = v end })
-    f:AddToggle("SA_FF",     { Text = "Forcefield Check", Default = true,  Callback = function(v) Settings.ForcefieldCheck  = v end })
-    f:AddToggle("FOV_Vis",   { Text = "FOV Circle",       Default = true,  Callback = function(v) Settings.FOVVisible       = v end })
-    f:AddToggle("FOV_Ctr",   { Text = "Center FOV",       Default = false, Callback = function(v) Settings.FOVCenter        = v end })
-    f:AddSlider("FOV_R",     { Text = "FOV Radius",       Default = 120,   Min = 10, Max = 500, Rounding = 0, Callback = function(v) Settings.FOVRadius  = v end })
-    f:AddSlider("SA_Range",  { Text = "Max Range (0=inf)",Default = 0,     Min = 0,  Max = 4000, Rounding = 0, Callback = function(v) Settings.MaxRange   = v end })
+    f:AddToggle("SA_Vis",  { Text = "Visible Check",    Default = false, Callback = function(v) Settings.VisibleCheck    = v end })
+    f:AddToggle("SA_FF",   { Text = "Forcefield Check", Default = true,  Callback = function(v) Settings.ForcefieldCheck = v end })
+    f:AddToggle("FOV_Vis", { Text = "FOV Circle",       Default = true,  Callback = function(v) Settings.FOVVisible      = v end })
+    f:AddToggle("FOV_Ctr", { Text = "Center FOV",       Default = false, Callback = function(v) Settings.FOVCenter       = v end })
+    f:AddSlider("FOV_R",   { Text = "FOV Radius",       Default = 120,   Min = 10, Max = 500,  Rounding = 0, Callback = function(v) Settings.FOVRadius = v end })
+    f:AddSlider("SA_Range",{ Text = "Max Range (0=inf)",Default = 0,     Min = 0,  Max = 4000, Rounding = 0, Callback = function(v) Settings.MaxRange  = v end })
 
-    -- ── Visuals tab ───────────────────────────────────────────────────────────
-    local e = Vis:AddLeftGroupbox("ESP")
-    e:AddToggle("ESP_On",   { Text = "Enable ESP",   Default = false, Callback = function(v) Settings.ESP_Enabled  = v end })
-    e:AddToggle("ESP_HL",   { Text = "Highlight",    Default = true,  Callback = function(v) Settings.ESP_Highlight = v end })
-    e:AddToggle("ESP_Name", { Text = "Names",        Default = true,  Callback = function(v) Settings.ESP_Name     = v end })
-    e:AddToggle("ESP_HP",   { Text = "Health Bar",   Default = true,  Callback = function(v) Settings.ESP_Health   = v end })
-    e:AddToggle("ESP_Tr",   { Text = "Trace Line",   Default = false, Callback = function(v) Settings.ESP_Trace    = v end })
-    e:AddToggle("ESP_Team", { Text = "Team Colors",  Default = true,  Callback = function(v) Settings.ESP_TeamColors = v end })
-    e:AddSlider("ESP_Dist", { Text = "Max Distance", Default = 2000,  Min = 100, Max = 5000, Rounding = 0, Callback = function(v) Settings.ESP_MaxDistance = v end })
+    -- esp groupbox
+    local e = Vis:AddLeftGroupbox("NPC ESP")
+    e:AddToggle("ESP_On",   { Text = "Enable ESP",  Default = false, Callback = function(v) Settings.ESP_Enabled  = v end })
+    e:AddToggle("ESP_HL",   { Text = "Highlight",   Default = true,  Callback = function(v) Settings.ESP_Highlight = v end })
+    e:AddToggle("ESP_Name", { Text = "Names",       Default = true,  Callback = function(v) Settings.ESP_Name     = v end })
+    e:AddToggle("ESP_HP",   { Text = "Health Bar",  Default = true,  Callback = function(v) Settings.ESP_Health   = v end })
+    e:AddToggle("ESP_Tr",   { Text = "Trace Line",  Default = false, Callback = function(v) Settings.ESP_Trace    = v end })
+    e:AddSlider("ESP_Dist", { Text = "Max Distance",Default = 2000,  Min = 100, Max = 5000, Rounding = 0, Callback = function(v) Settings.ESP_MaxDistance = v end })
 
-    -- ── Settings tab ──────────────────────────────────────────────────────────
+    -- settings groupbox
     local m = Set:AddLeftGroupbox("Menu")
     m:AddLabel("RightShift — toggle UI  |  End — unload")
     m:AddButton({ Text = "Unload", Func = function()
@@ -767,7 +745,7 @@ local function tryLoadUI()
         print("NOCTYRA UNIVERSAL unloaded")
     end })
 
-    Lib:Notify({ Title = "NOCTYRA", Description = "v2 · silent + esp loaded", Time = 3 })
+    Lib:Notify({ Title = "NOCTYRA", Description = "v3 · npc only · loaded", Time = 3 })
     return Lib
 end
 
@@ -787,4 +765,4 @@ UserInputService.InputBegan:Connect(function(input, gpe)
     end
 end)
 
-print("NOCTYRA UNIVERSAL v2 · silent aim + esp · players & NPCs")
+print("NOCTYRA UNIVERSAL v3 · npc-only silent aim + esp")
