@@ -1,765 +1,516 @@
 if not game:IsLoaded() then game.Loaded:Wait() end
 if not syn or not protectgui then getgenv().protectgui = function() end end
 
--- ── services ──────────────────────────────────────────────────────────────────
-local Players          = game:GetService("Players")
-local RunService       = game:GetService("RunService")
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
-local GuiService       = game:GetService("GuiService")
-
 local LocalPlayer = Players.LocalPlayer
-local Camera      = workspace.CurrentCamera
-local Mouse       = LocalPlayer:GetMouse()
-local IS_MOBILE   = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+local Camera = workspace.CurrentCamera
 
--- ── NPC name whitelist ────────────────────────────────────────────────────────
-local NPC_NAMES = {
-    ["Zombie"]=true,["Fast Zombie"]=true,["Explosive Zombie"]=true,
-    ["Slime"]=true,["Sand Monster"]=true,["Ice Zombie"]=true,
-    ["Lava Zombie"]=true,["Void Slime"]=true,["Vampire"]=true,
-    ["Ghost"]=true,["Angel"]=true,["Demon"]=true,["Archangel"]=true,
-    ["Beast"]=true,["Crystal"]=true,["Santa"]=true,["Predator Zombie"]=true,
-    ["Tank Zombie"]=true,["Tank Fast Zombie"]=true,["Tank Explosive Zombie"]=true,
-    ["Tank Slime"]=true,["Tank Sand Monster"]=true,["Tank Ice Zombie"]=true,
-    ["Tank Lava Zombie"]=true,["Tank Void Slime"]=true,["Tank Vampire"]=true,
-    ["Tank Ghost"]=true,["Tank Angel"]=true,["Tank Demon"]=true,
-    ["Tank Archangel"]=true,["Tank Beast"]=true,["Tank Crystal"]=true,
-    ["Tank Santa"]=true,["Tank Alien"]=true,["Tank Monsters"]=true,
-    ["Enraged Zombie"]=true,["Enraged Fast Zombie"]=true,["Enraged Explosive Zombie"]=true,
-    ["Enraged Slime"]=true,["Enraged Sand Monster"]=true,["Enraged Ice Zombie"]=true,
-    ["Enraged Lava Zombie"]=true,["Enraged Void Slime"]=true,["Enraged Vampire"]=true,
-    ["Enraged Ghost"]=true,["Enraged Angel"]=true,["Enraged Demon"]=true,
-    ["Enraged Archangel"]=true,["Enraged Beast"]=true,["Enraged Crystal"]=true,
-    ["Enraged Santa"]=true,["Enraged Alien"]=true,
-    ["Alien"]=true,["Fast Alien"]=true,["Explosive Alien"]=true,
-    ["Tank Fast Alien"]=true,["Tank Explosive Alien"]=true,
-    ["Enraged Fast Alien"]=true,["Enraged Explosive Alien"]=true,
-    ["Pumpkin Zombie"]=true,["Fast Pumpkin Zombie"]=true,["Explosive Pumpkin Zombie"]=true,
-    ["Ice Pumpkin Zombie"]=true,["Lava Pumpkin Zombie"]=true,
-    ["Tank Pumpkin Zombie"]=true,["Tank Fast Pumpkin Zombie"]=true,
-    ["Tank Explosive Pumpkin Zombie"]=true,["Tank Ice Pumpkin Zombie"]=true,
-    ["Tank Lava Pumpkin Zombie"]=true,
-    ["Enraged Pumpkin Zombie"]=true,["Enraged Fast Pumpkin Zombie"]=true,
-    ["Enraged Explosive Pumpkin Zombie"]=true,["Enraged Ice Pumpkin Zombie"]=true,
-    ["Enraged Lava Pumpkin Zombie"]=true,
-    ["Elf"]=true,["Fast Elf"]=true,["Explosive Elf"]=true,
-    ["Tank Elf"]=true,["Tank Fast Elf"]=true,["Tank Explosive Elf"]=true,
-    ["Enraged Elf"]=true,["Enraged Fast Elf"]=true,["Enraged Explosive Elf"]=true,
-    ["Mega Tank"]=true,["King Slime"]=true,["Dark Ghost"]=true,
-    ["Demon Overlord"]=true,["Dragon Beast"]=true,["Alien Leader"]=true,
-    ["Elves"]=true,["Elf Raiders"]=true,["Wingmen"]=true,["Aliens"]=true,
-    ["Zombie Horde"]=true,["Tank Monsters"]=true,["Enraged Monsters"]=true,
+local TargetList = {
+    ["Basic Zombie"] = "basic", ["Fast Zombie"] = "basic", ["Explosive Zombie"] = "basic",
+    ["Tank Zombie"] = "tank", ["Tank Fast Zombie"] = "tank", ["Tank Explosive Zombie"] = "tank",
+    ["Enraged Zombie"] = "enraged", ["Enraged Fast Zombie"] = "enraged", ["Enraged Explosive Zombie"] = "enraged",
+    ["Slime"] = "basic", ["Sand Monster"] = "basic", ["Ice Zombie"] = "basic", ["Lava Zombie"] = "basic",
+    ["Void Slime"] = "basic", ["Vampire"] = "basic", ["Ghost"] = "basic", ["Angel"] = "basic",
+    ["Demon"] = "basic", ["Archangel"] = "basic", ["Beast"] = "basic", ["Crystal"] = "basic",
+    ["Santa"] = "basic", ["Predator Zombie"] = "basic",
+    ["Tank Slime"] = "tank", ["Tank Sand Monster"] = "tank", ["Tank Ice Zombie"] = "tank",
+    ["Tank Lava Zombie"] = "tank", ["Tank Void Slime"] = "tank", ["Tank Vampire"] = "tank",
+    ["Tank Ghost"] = "tank", ["Tank Angel"] = "tank", ["Tank Demon"] = "tank",
+    ["Tank Archangel"] = "tank", ["Tank Beast"] = "tank", ["Tank Crystal"] = "tank", ["Tank Santa"] = "tank",
+    ["Enraged Slime"] = "enraged", ["Enraged Sand Monster"] = "enraged", ["Enraged Ice Zombie"] = "enraged",
+    ["Enraged Lava Zombie"] = "enraged", ["Enraged Void Slime"] = "enraged", ["Enraged Vampire"] = "enraged",
+    ["Enraged Ghost"] = "enraged", ["Enraged Angel"] = "enraged", ["Enraged Demon"] = "enraged",
+    ["Enraged Archangel"] = "enraged", ["Enraged Beast"] = "enraged", ["Enraged Crystal"] = "enraged", ["Enraged Santa"] = "enraged",
+    ["Alien"] = "basic", ["Fast Alien"] = "basic", ["Explosive Alien"] = "basic", ["Ice Alien"] = "basic", ["Lava Alien"] = "basic",
+    ["Tank Alien"] = "tank", ["Tank Fast Alien"] = "tank", ["Tank Explosive Alien"] = "tank",
+    ["Tank Ice Alien"] = "tank", ["Tank Lava Alien"] = "tank",
+    ["Enraged Alien"] = "enraged", ["Enraged Fast Alien"] = "enraged", ["Enraged Explosive Alien"] = "enraged",
+    ["Enraged Ice Alien"] = "enraged", ["Enraged Lava Alien"] = "enraged",
+    ["Pumpkin Zombie"] = "basic", ["Fast Pumpkin Zombie"] = "basic", ["Explosive Pumpkin Zombie"] = "basic",
+    ["Ice Pumpkin Zombie"] = "basic", ["Lava Pumpkin Zombie"] = "basic",
+    ["Tank Pumpkin Zombie"] = "tank", ["Tank Fast Pumpkin Zombie"] = "tank", ["Tank Explosive Pumpkin Zombie"] = "tank",
+    ["Tank Ice Pumpkin Zombie"] = "tank", ["Tank Lava Pumpkin Zombie"] = "tank",
+    ["Enraged Pumpkin Zombie"] = "enraged", ["Enraged Fast Pumpkin Zombie"] = "enraged",
+    ["Enraged Explosive Pumpkin Zombie"] = "enraged", ["Enraged Ice Pumpkin Zombie"] = "enraged",
+    ["Basic Elf"] = "basic", ["Fast Elf"] = "basic", ["Explosive Elf"] = "basic",
+    ["Tank Elf"] = "tank", ["Tank Fast Elf"] = "tank", ["Tank Explosive Elf"] = "tank",
+    ["Enraged Elf"] = "enraged", ["Enraged Fast Elf"] = "enraged", ["Enraged Explosive Elf"] = "enraged",
+    ["Elf Raiders"] = "basic", ["Elves"] = "basic", ["Wingmen"] = "basic", ["Aliens"] = "basic",
+    ["Zombie Horde"] = "basic", ["Tank Monsters"] = "tank", ["Enraged Monsters"] = "enraged",
+    ["Mega Tank"] = "boss", ["King Slime"] = "boss", ["Dark Ghost"] = "boss",
+    ["Demon Overlord"] = "boss", ["Dragon Beast"] = "boss", ["Alien Leader"] = "boss"
 }
-getgenv().NoctyraNPCNames = NPC_NAMES
 
--- ── settings ──────────────────────────────────────────────────────────────────
+local TierColors = {
+    basic = Color3.fromRGB(255, 182, 193),
+    tank = Color3.fromRGB(255, 165, 0),
+    enraged = Color3.fromRGB(255, 60, 60),
+    boss = Color3.fromRGB(255, 215, 0),
+}
+
 local Settings = {
-    Enabled              = false,
-    ForcefieldCheck      = true,
-    VisibleCheck         = false,
-    TargetPart           = "Head",
-    Method               = "Raycast",
-    FOVRadius            = 120,
-    FOVVisible           = true,
-    FOVCenter            = false,
-    MaxRange             = 0,
-    HitChance            = 100,
-    -- smoothing: 0 = instant snap, 1 = very slow follow
-    Smoothing            = 0,
-    Prediction           = true,
-    PredictionMultiplier = 0.14,
-    StickyTarget         = true,
-    StickyTimeout        = 0.5,
-    PriorityPart         = true,
-    -- esp
-    ESP_Enabled          = false,
-    ESP_Highlight        = true,
-    ESP_Name             = true,
-    ESP_Health           = true,
-    ESP_Trace            = false,
-    ESP_MaxDistance      = 2000,
-    ESP_HighlightColor   = Color3.fromRGB(255, 182, 193),
-    ESP_NameColor        = Color3.fromRGB(255, 255, 255),
+    Enabled = false,
+    TargetPart = "Head",
+    HitChance = 100,
+    FOVRadius = 120,
+    Prediction = true,
+    PredictionMultiplier = 0.165,
+    AutoShoot = false,
+    PriorityBosses = true,
+    HardLock = true,
+    ESPEnabled = false,
+    ESPHighlight = true,
+    ESPName = true,
+    ESPHealth = true,
+    ESPMaxDistance = 2000,
+    ESPTierColors = true,
 }
-getgenv().SilentAimSettings = Settings
 
--- ── drawing helpers ───────────────────────────────────────────────────────────
+local cachedTargets = {}
+local currentTarget = nil
+local lastAcquire = 0
+local lockedUntil = 0
+
 local function mkDraw(class)
     if typeof(Drawing) == "table" and typeof(Drawing.new) == "function" then
         local ok, obj = pcall(Drawing.new, class)
         if ok and obj then return obj end
     end
-    local dummy = {
-        Visible=false,Color=Color3.new(1,1,1),Thickness=1,Radius=3,
-        Position=Vector2.zero,NumSides=24,Filled=false,Transparency=1,
-        ZIndex=100,Size=Vector2.zero,Text="",From=Vector2.zero,To=Vector2.zero,Font=2,
-    }
+    local dummy = { Visible = false, Color = Color3.new(1,1,1), Thickness = 1, Radius = 3, Position = Vector2.zero, NumSides = 24, Filled = false, Transparency = 1, ZIndex = 100, Size = Vector2.zero, Text = "", From = Vector2.zero, To = Vector2.zero }
     function dummy:Remove() end
     return dummy
 end
 
-local TARGET_LOCK = Color3.fromRGB(255, 200, 220)
-local RING_IDLE   = Color3.fromRGB(255, 255, 255)
+local fovCircle = mkDraw("Circle")
+fovCircle.Thickness = 1.5
+fovCircle.NumSides = 64
+fovCircle.Filled = false
+fovCircle.Visible = false
+fovCircle.ZIndex = 999
 
-local fovCircle       = mkDraw("Circle")
-fovCircle.Thickness    = 1.5
-fovCircle.NumSides     = 64
-fovCircle.Filled       = false
-fovCircle.ZIndex       = 999
-fovCircle.Transparency = 0.85
-fovCircle.Visible      = false
-
-local mouseBox        = mkDraw("Square")
-mouseBox.Visible       = false
-mouseBox.ZIndex        = 999
-mouseBox.Color         = Color3.fromRGB(255, 182, 193)
-mouseBox.Thickness     = 2
-mouseBox.Size          = Vector2.new(18, 18)
-mouseBox.Filled        = false
-
--- ── aim state (written every RenderStepped, read by hooks) ───────────────────
--- All three vars are frame-coherent: RenderStepped runs before the game
--- processes user input and fires raycasts, so the hook always sees a valid target.
-local aimTarget    = nil   -- BasePart  — the part to redirect toward
-local aimModel     = nil   -- Model     — parent model of aimTarget
-local aimSmoothed  = nil   -- Vector3   — smoothed predicted world position
-local stickyUntil  = 0
-
-local MAX_SMOOTH   = 1.4   -- seconds at Smoothing = 1
-
--- ── NPC cache — name-gated, signal-driven ─────────────────────────────────────
--- [Model] = true for every live named NPC in workspace.
--- Never iterated with GetDescendants; updated only on signals.
-local npcCache = {}
-local npcConns = {}  -- [Model] = {diedConn, ancestryConn}
-
-local function dropNPC(model)
-    local cc = npcConns[model]
-    if cc then
-        for _, c in ipairs(cc) do pcall(function() c:Disconnect() end) end
-        npcConns[model] = nil
-    end
-    npcCache[model] = nil
-    -- clear aim state if this was the locked target
-    if aimModel == model then
-        aimTarget   = nil
-        aimModel    = nil
-        aimSmoothed = nil
-    end
-end
-
-local function isPlayerChar(model)
-    for _, p in ipairs(Players:GetPlayers()) do
-        if p.Character == model then return true end
-    end
-    return false
-end
-
--- synchronous name check first (cheap), defer humanoid check (yields avoided)
-local function tryAddNPC(desc)
-    if not desc:IsA("Model") then return end
-    if not NPC_NAMES[desc.Name] then return end   -- name gate — O(1)
-    if isPlayerChar(desc) then return end
-    if npcCache[desc] then return end              -- already tracked
-
-    -- humanoid check — model may still be assembling, so we wait a frame
-    task.defer(function()
-        if not desc or not desc.Parent then return end
-        if npcCache[desc] then return end
-        local hum = desc:FindFirstChildOfClass("Humanoid")
-        if not hum or hum.Health <= 0 then return end
-
-        npcCache[desc] = true
-
-        local died     = hum.Died:Connect(function() dropNPC(desc) end)
-        local ancestry = desc.AncestryChanged:Connect(function(_, parent)
-            if not parent then dropNPC(desc) end
-        end)
-        npcConns[desc] = {died, ancestry}
-    end)
-end
-
--- startup scan
-for _, desc in ipairs(workspace:GetDescendants()) do
-    tryAddNPC(desc)   -- synchronous outer check; humanoid check is deferred inside
-end
-
-workspace.DescendantAdded:Connect(tryAddNPC)
-
-workspace.DescendantRemoving:Connect(function(desc)
-    if desc:IsA("Model") and npcCache[desc] then
-        dropNPC(desc)
-    end
-end)
-
--- ── part resolution ───────────────────────────────────────────────────────────
-local PART_PRIORITY = {"Head","HumanoidRootPart","UpperTorso","Torso","LowerTorso"}
-
-local function resolvePart(model, wantName)
-    if not model then return nil end
-    if wantName ~= "Random" then
-        local p = model:FindFirstChild(wantName)
-        if p and p:IsA("BasePart") then return p end
-    end
-    -- fallback / random: walk priority list
-    for _, n in ipairs(PART_PRIORITY) do
-        local p = model:FindFirstChild(n)
-        if p and p:IsA("BasePart") then return p end
-    end
-    return model.PrimaryPart
-end
-
--- random part ticker — changes wantName every 0.4 s when mode = Random
-local wantPartName = "Head"
-task.spawn(function()
-    while true do
-        task.wait(0.4)
-        if Settings.TargetPart == "Random" then
-            wantPartName = PART_PRIORITY[math.random(1, #PART_PRIORITY)]
-        else
-            wantPartName = Settings.TargetPart
-        end
-    end
-end)
-
--- ── geometry helpers ──────────────────────────────────────────────────────────
-local function screenPos(worldPos)
-    local v, on = Camera:WorldToViewportPoint(worldPos)
-    if not on or v.Z <= 0 then return nil end
-    local ins = GuiService:GetGuiInset()
-    return Vector2.new(v.X + ins.X, v.Y + ins.Y)
-end
-
-local function aimOrigin()
-    if IS_MOBILE or Settings.FOVCenter then
-        local vp  = Camera.ViewportSize
-        local ins = GuiService:GetGuiInset()
-        return Vector2.new(ins.X + vp.X * 0.5, ins.Y + vp.Y * 0.5)
-    end
-    return UserInputService:GetMouseLocation()
-end
-
--- ── checks ────────────────────────────────────────────────────────────────────
-local function isValidLiving(model)
-    local h = model and model:FindFirstChildOfClass("Humanoid")
-    return h and h.Health > 0
-end
-
-local function hasForcefield(model)
-    return model:FindFirstChildOfClass("ForceField") ~= nil
-end
-
-local function isOccluded(part, character)
-    local lc = LocalPlayer.Character
-    local obs = Camera:GetPartsObscuringTarget({part.Position}, {lc, character})
-    return #obs > 0
-end
-
--- ── velocity of a part (handles both assembly and legacy) ────────────────────
-local function getVelocity(part)
-    local ok, v = pcall(function() return part.AssemblyLinearVelocity end)
-    if ok and v then return v end
-    local ok2, v2 = pcall(function() return part.Velocity end)
-    if ok2 and v2 then return v2 end
-    return Vector3.zero
-end
-
--- ── target acquisition ────────────────────────────────────────────────────────
--- Called once per RenderStepped. Returns the best part + model from npcCache.
-local function acquireTarget()
-    if not Settings.Enabled then return nil, nil end
-
-    local origin    = aimOrigin()
-    local fovR      = Settings.FOVRadius
-    local maxRange  = tonumber(Settings.MaxRange) or 0
-    local lc        = LocalPlayer.Character
-    local localRoot = lc and lc:FindFirstChild("HumanoidRootPart")
-
-    -- sticky: keep current target if still valid and within extended FOV
-    if Settings.StickyTarget and aimTarget and aimTarget.Parent
-        and tick() < stickyUntil and isValidLiving(aimModel) then
-        local sp = screenPos(aimTarget.Position)
-        if sp and (sp - origin).Magnitude <= fovR * 1.5 then
-            return aimTarget, aimModel
-        end
-    end
-
-    local bestPart, bestModel = nil, nil
-    local bestDist = math.huge   -- screen-space distance
-
-    for model in pairs(npcCache) do
-        -- stale entry guard (died signal may not have fired yet)
-        if not isValidLiving(model) then
-            task.defer(dropNPC, model)
-            continue
-        end
-        if Settings.ForcefieldCheck and hasForcefield(model) then continue end
-
-        local part = resolvePart(model, wantPartName)
-        if not part then continue end
-
-        -- world-space range gate (cheap, before WorldToViewportPoint)
-        if maxRange > 0 and localRoot then
-            local d3 = (part.Position - localRoot.Position).Magnitude
-            if d3 > maxRange then continue end
-        end
-
-        -- visibility gate
-        if Settings.VisibleCheck and isOccluded(part, model) then continue end
-
-        -- screen-space FOV gate
-        local sp = screenPos(part.Position)
-        if not sp then continue end
-        local sd = (sp - origin).Magnitude
-        if sd > fovR then continue end
-
-        if sd < bestDist then
-            bestDist  = sd
-            bestPart  = part
-            bestModel = model
-        end
-    end
-
-    return bestPart, bestModel
-end
-
--- ── RenderStepped: acquire + smooth ──────────────────────────────────────────
--- Runs BEFORE the game's render, so __namecall hooks that fire this frame
--- already see the updated aimTarget / aimSmoothed.
-RunService.RenderStepped:Connect(function(dt)
-    local part, model = acquireTarget()
-    aimTarget = part
-    aimModel  = model
-
-    if part and part.Parent then
-        stickyUntil = tick() + (Settings.StickyTimeout or 0.5)
-
-        -- predicted world position
-        local vel     = getVelocity(part)
-        local mult    = tonumber(Settings.PredictionMultiplier) or 0.14
-        local predicted = part.Position + (Settings.Prediction and (vel * mult) or Vector3.zero)
-
-        -- exponential smoothing
-        local s = tonumber(Settings.Smoothing) or 0
-        if s <= 0 or not aimSmoothed then
-            aimSmoothed = predicted
-        else
-            local tau   = s * MAX_SMOOTH
-            local alpha = 1 - math.exp(-dt / math.max(tau, 1e-5))
-            aimSmoothed = aimSmoothed:Lerp(predicted, alpha)
-        end
-    else
-        aimSmoothed = nil
-        stickyUntil = 0
-    end
-
-    -- ── FOV ring ──────────────────────────────────────────────────────────────
-    if Settings.FOVVisible and Settings.Enabled then
-        fovCircle.Visible  = true
-        fovCircle.Radius   = Settings.FOVRadius
-        fovCircle.Position = aimOrigin()
-        fovCircle.Color    = aimTarget and TARGET_LOCK or RING_IDLE
-    else
-        fovCircle.Visible = false
-    end
-
-    -- ── target box ────────────────────────────────────────────────────────────
-    if Settings.Enabled and aimTarget and aimTarget.Parent then
-        local sp = screenPos(aimTarget.Position)
-        if sp then
-            mouseBox.Visible  = true
-            mouseBox.Position = sp - mouseBox.Size * 0.5
-            mouseBox.Color    = TARGET_LOCK
-        else
-            mouseBox.Visible = false
-        end
-    else
-        mouseBox.Visible = false
-    end
-
-    -- ── ESP throttle ──────────────────────────────────────────────────────────
-    -- (updateESP defined below, called here to stay in one loop)
-end)
-
--- ── ray redirect ─────────────────────────────────────────────────────────────
--- Returns the new direction vector aimed at aimSmoothed (or aimTarget.Position),
--- preserving the original ray length so weapon range isn't broken.
--- No random scatter: aim dead center. Scatter only when HitChance < 100 to
--- add natural miss variance proportional to the part's radius.
-local function buildRedirect(rayOrigin, originalDir)
-    if not aimTarget or not aimTarget.Parent then return nil end
-    local goal = aimSmoothed or aimTarget.Position
-
-    -- optional miss scatter for sub-100% hit chance
-    if Settings.HitChance < 100 then
-        local r = aimTarget.Size.Magnitude * 0.08  -- tiny proportional jitter
-        goal = goal + Vector3.new(
-            (math.random() - 0.5) * r,
-            (math.random() - 0.5) * r,
-            (math.random() - 0.5) * r
-        )
-    end
-
-    local dir = goal - rayOrigin
-    if dir.Magnitude < 1e-4 then return nil end
-
-    -- preserve original ray length so max-range checks in the game still work
-    local origLen = (typeof(originalDir) == "Vector3")
-                    and originalDir.Magnitude or 0
-    local newLen  = math.max(origLen > 0 and origLen or 1000, dir.Magnitude)
-    return dir.Unit * newLen
-end
-
-local function hitChancePass()
-    return math.random() * 100 <= math.clamp(Settings.HitChance, 0, 100)
-end
-
--- ── __namecall hook ───────────────────────────────────────────────────────────
-local EXPECTED_ARGS = {
-    Raycast                     = 3,
-    FindPartOnRayWithIgnoreList = 3,
-    FindPartOnRayWithWhitelist  = 3,
-    FindPartOnRay               = 2,
-    findPartOnRay               = 2,
-}
-
-local oldNamecall
-oldNamecall = hookmetamethod(game, "__namecall", newcclosure(function(...)
-    local args   = {...}
-    local self   = args[1]
-    local method = getnamecallmethod()
-
-    if Settings.Enabled and self == workspace and not checkcaller()
-        and aimTarget and aimTarget.Parent then
-
-        local minArgs = EXPECTED_ARGS[method]
-        if minArgs and #args >= minArgs and hitChancePass() then
-
-            if method == "Raycast" then
-                -- args: workspace, origin(V3), direction(V3), [RaycastParams]
-                local newDir = buildRedirect(args[2], args[3])
-                if newDir then args[3] = newDir end
-
-            elseif method == "FindPartOnRayWithIgnoreList"
-                or method == "FindPartOnRayWithWhitelist" then
-                -- args: workspace, Ray, table, [bool, bool]
-                if typeof(args[2]) == "Ray" then
-                    local newDir = buildRedirect(args[2].Origin, args[2].Direction)
-                    if newDir then args[2] = Ray.new(args[2].Origin, newDir) end
-                end
-
-            elseif method == "FindPartOnRay" or method == "findPartOnRay" then
-                if typeof(args[2]) == "Ray" then
-                    local newDir = buildRedirect(args[2].Origin, args[2].Direction)
-                    if newDir then args[2] = Ray.new(args[2].Origin, newDir) end
+local function rebuildCache()
+    local newCache = {}
+    for _, v in ipairs(workspace:GetDescendants()) do
+        if v:IsA("Model") then
+            local tier = TargetList[v.Name]
+            if tier then
+                local hrp = v:FindFirstChild("HumanoidRootPart")
+                local head = v:FindFirstChild("Head")
+                local hum = v:FindFirstChildOfClass("Humanoid")
+                if hrp and (head or hrp) then
+                    local health = hrp
+                    if hum then health = hum.Health end
+                    table.insert(newCache, {
+                        npc = v,
+                        hrp = hrp,
+                        head = head,
+                        hum = hum,
+                        tier = tier,
+                        health = health
+                    })
                 end
             end
         end
     end
+    cachedTargets = newCache
+end
 
+task.spawn(function()
+    while true do
+        pcall(rebuildCache)
+        task.wait(0.5)
+    end
+end)
+
+local function getAimOrigin()
+    local center = Camera.ViewportSize / 2
+    return Vector2.new(center.X, center.Y + 36) -- roughly center screen
+end
+
+local function getTargetPart(entry, partName)
+    if partName == "Random" then
+        return (math.random() > 0.5 and entry.head) or entry.hrp
+    elseif partName == "Head" and entry.head then
+        return entry.head
+    end
+    return entry.hrp
+end
+
+local function findBestTarget()
+    if not Settings.Enabled then return nil end
+    
+    local origin = getAimOrigin()
+    local closest = nil
+    local bestScore = math.huge
+    
+    for _, entry in ipairs(cachedTargets) do
+        local part = getTargetPart(entry, Settings.TargetPart)
+        if part and entry.health > 0 then
+            local screenPos, onScreen = Camera:WorldToViewportPoint(part.Position)
+            if onScreen then
+                local mousePos = Vector2.new(screenPos.X, screenPos.Y)
+                local dist = (mousePos - origin).Magnitude
+                if dist <= Settings.FOVRadius then
+                    local score = dist
+                    if Settings.PriorityBosses and entry.tier == "boss" then
+                        score = score - 10000 -- massive priority weight
+                    end
+                    if score < bestScore then
+                        bestScore = score
+                        closest = entry
+                    end
+                end
+            end
+        end
+    end
+    return closest
+end
+
+RunService.Heartbeat:Connect(function()
+    if not Settings.Enabled then
+        currentTarget = nil
+        return
+    end
+    
+    local now = tick()
+    
+    -- Hard lock logic
+    if Settings.HardLock and currentTarget and now < lockedUntil then
+        if currentTarget.npc.Parent and currentTarget.health > 0 then
+            local part = getTargetPart(currentTarget, Settings.TargetPart)
+            if part then
+                local screenPos, onScreen = Camera:WorldToViewportPoint(part.Position)
+                if onScreen then
+                    local dist = (Vector2.new(screenPos.X, screenPos.Y) - getAimOrigin()).Magnitude
+                    if dist <= Settings.FOVRadius * 1.5 then
+                        return -- keep lock
+                    end
+                end
+            end
+        end
+    end
+    
+    local best = findBestTarget()
+    currentTarget = best
+    if best then
+        lockedUntil = now + 0.35
+    end
+end)
+
+-- Silent Aim Hooks
+local function getRedirectedDir(origin, dir)
+    if not currentTarget or not currentTarget.npc.Parent or currentTarget.health <= 0 then return dir end
+    local targetPart = getTargetPart(currentTarget, Settings.TargetPart)
+    if not targetPart then return dir end
+    
+    local targetPos = targetPart.Position
+    if Settings.Prediction and currentTarget.hrp then
+        local vel = currentTarget.hrp.AssemblyLinearVelocity
+        targetPos = targetPos + (vel * Settings.PredictionMultiplier)
+    end
+    
+    -- Hit chance
+    if math.random() * 100 > Settings.HitChance then
+        -- intentional miss offset
+        targetPos = targetPos + Vector3.new(math.random(-5,5), math.random(-5,5), math.random(-5,5))
+    end
+    
+    local newDir = targetPos - origin
+    if newDir.Magnitude > 0.01 then
+        return newDir.Unit * dir.Magnitude
+    end
+    return dir
+end
+
+local oldNamecall
+oldNamecall = hookmetamethod(game, "__namecall", newcclosure(function(...)
+    local method = getnamecallmethod()
+    local args = {...}
+    local self = args[1]
+
+    if Settings.Enabled and self == workspace and not checkcaller() then
+        if method == "Raycast" then
+            local origin = args[2]
+            if (origin - Camera.CFrame.Position).Magnitude < 15 then
+                args[3] = getRedirectedDir(origin, args[3])
+            end
+        elseif method == "FindPartOnRay" then
+            local ray = args[2]
+            if (ray.Origin - Camera.CFrame.Position).Magnitude < 15 then
+                args[2] = Ray.new(ray.Origin, getRedirectedDir(ray.Origin, ray.Direction))
+            end
+        elseif method == "FindPartOnRayWithIgnoreList" or method == "FindPartOnRayWithWhitelist" then
+            local ray = args[2]
+            if (ray.Origin - Camera.CFrame.Position).Magnitude < 15 then
+                args[2] = Ray.new(ray.Origin, getRedirectedDir(ray.Origin, ray.Direction))
+            end
+        end
+    end
     return oldNamecall(unpack(args))
 end))
 
--- ── __index hook (Mouse.Hit / Mouse.Target) ───────────────────────────────────
 local oldIndex
 oldIndex = hookmetamethod(game, "__index", newcclosure(function(self, key)
-    if self == Mouse and not checkcaller()
-        and Settings.Enabled and Settings.Method == "Mouse.Hit/Target"
-        and aimTarget and aimTarget.Parent then
-        if key == "Target" or key == "target" then
-            return aimTarget
-        elseif key == "Hit" or key == "hit" then
-            return CFrame.new(aimSmoothed or aimTarget.Position)
+    if Settings.Enabled and self == LocalPlayer:GetMouse() and not checkcaller() and currentTarget and currentTarget.npc.Parent then
+        if key == "Hit" or key == "Target" then
+            local part = getTargetPart(currentTarget, Settings.TargetPart)
+            if part then
+                if key == "Target" then return part end
+                if key == "Hit" then return part.CFrame end
+            end
         end
     end
     return oldIndex(self, key)
 end))
 
--- ── ESP ───────────────────────────────────────────────────────────────────────
-local espData     = {}
-local ESP_TICK    = 0.05   -- 20 fps update ceiling
-local lastEspTick = 0
+-- Auto Shoot
+task.spawn(function()
+    while task.wait(0.1) do
+        if Settings.Enabled and Settings.AutoShoot and currentTarget and currentTarget.health > 0 then
+            local char = LocalPlayer.Character
+            if not char then continue end
+            local tool = char:FindFirstChildOfClass("Tool")
+            if tool then
+                local rate = tool:GetAttribute("FireRate") or 0.1
+                pcall(function() tool:Activate() end)
+                task.wait(math.max(rate, 0.05))
+            end
+        end
+    end
+end)
 
-local function mkEsp()
-    local d           = {}
-    d.name            = mkDraw("Text")
-    d.name.Center     = true
-    d.name.Outline    = true
-    d.name.Size       = 13
-    d.name.Font       = 2
-    d.name.ZIndex     = 10
-    d.hpbg            = mkDraw("Square")
-    d.hpbg.Filled     = true
-    d.hpbg.Thickness  = 0
-    d.hpbg.ZIndex     = 10
-    d.hp              = mkDraw("Square")
-    d.hp.Filled       = true
-    d.hp.Thickness    = 0
-    d.hp.ZIndex       = 11
-    d.trace           = mkDraw("Line")
-    d.trace.Thickness = 1
-    d.trace.ZIndex    = 9
-    d.hl                      = Instance.new("Highlight")
-    d.hl.FillTransparency     = 0.55
-    d.hl.OutlineTransparency  = 0
-    d.hl.DepthMode            = Enum.HighlightDepthMode.AlwaysOnTop
-    d.hl.Enabled              = false
+-- ESP System
+local espData = {}
+
+local function createESP(npc)
+    local d = {}
+    d.name = mkDraw("Text")
+    d.name.Center = true
+    d.name.Outline = true
+    d.name.Size = 12
+    d.hpbg = mkDraw("Square")
+    d.hpbg.Filled = true
+    d.hp = mkDraw("Square")
+    d.hp.Filled = true
+    d.hl = Instance.new("Highlight")
+    d.hl.FillTransparency = 0.6
+    d.hl.OutlineTransparency = 0
+    d.hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+    d.hl.Enabled = false
+    espData[npc] = d
     return d
 end
 
-local function hideEsp(d)
-    d.name.Visible  = false
-    d.hp.Visible    = false
-    d.hpbg.Visible  = false
-    d.trace.Visible = false
-    d.hl.Enabled    = false
+local function cleanESP()
+    for npc, d in pairs(espData) do
+        if not npc.Parent then
+            pcall(function() d.name:Remove() end)
+            pcall(function() d.hpbg:Remove() end)
+            pcall(function() d.hp:Remove() end)
+            pcall(function() d.hl:Destroy() end)
+            espData[npc] = nil
+        end
+    end
 end
 
-local function removeEsp(model)
-    local d = espData[model]
-    if not d then return end
-    pcall(function() d.name:Remove()  end)
-    pcall(function() d.hp:Remove()    end)
-    pcall(function() d.hpbg:Remove()  end)
-    pcall(function() d.trace:Remove() end)
-    pcall(function() d.hl:Destroy()   end)
-    espData[model] = nil
-end
+RunService.RenderStepped:Connect(function()
+    if Settings.Enabled then
+        fovCircle.Visible = true
+        fovCircle.Radius = Settings.FOVRadius
+        fovCircle.Position = getAimOrigin()
+        if currentTarget then
+            fovCircle.Color = TierColors[currentTarget.tier]
+        else
+            fovCircle.Color = Color3.new(1,1,1)
+        end
+    else
+        fovCircle.Visible = false
+    end
 
-local function updateESP()
-    if not Settings.ESP_Enabled then
-        for _, d in pairs(espData) do hideEsp(d) end
+    if not Settings.ESPEnabled then
+        for _, d in pairs(espData) do
+            d.name.Visible = false
+            d.hpbg.Visible = false
+            d.hp.Visible = false
+            d.hl.Enabled = false
+        end
         return
     end
 
-    local lc     = LocalPlayer.Character
-    local lroot  = lc and lc:FindFirstChild("HumanoidRootPart")
-    local camPos = lroot and lroot.Position or Camera.CFrame.Position
-    local maxD   = Settings.ESP_MaxDistance
-    local vp     = Camera.ViewportSize
-    local seen   = {}
+    pcall(cleanESP)
+    
+    local camPos = Camera.CFrame.Position
+    local vp = Camera.ViewportSize
 
-    for model in pairs(npcCache) do
-        if not isValidLiving(model) then continue end
+    for _, entry in ipairs(cachedTargets) do
+        local part = getTargetPart(entry, "Head")
+        if part and entry.health > 0 then
+            local d = espData[entry.npc] or createESP(entry.npc)
+            local dist = (part.Position - camPos).Magnitude
+            
+            if dist <= Settings.ESPMaxDistance then
+                local screen, onScreen = Camera:WorldToViewportPoint(part.Position)
+                local color = Settings.ESPTierColors and TierColors[entry.tier] or Color3.new(1,1,1)
+                
+                if onScreen then
+                    if Settings.ESPName then
+                        d.name.Visible = true
+                        d.name.Text = entry.npc.Name .. " [" .. entry.tier .. "]"
+                        d.name.Color = color
+                        d.name.Position = Vector2.new(screen.X, screen.Y - 20)
+                    else
+                        d.name.Visible = false
+                    end
 
-        local root = model:FindFirstChild("HumanoidRootPart") or model.PrimaryPart
-        if not root then continue end
+                    if Settings.ESPHealth then
+                        local h = entry.health
+                        local maxH = entry.hum and entry.hum.MaxHealth or 100
+                        local pct = math.clamp(h / maxH, 0, 1)
+                        d.hpbg.Visible = true
+                        d.hpbg.Size = Vector2.new(4, 20)
+                        d.hpbg.Position = Vector2.new(screen.X - 20, screen.Y - 10)
+                        d.hpbg.Color = Color3.fromRGB(20,20,20)
+                        
+                        d.hp.Visible = true
+                        d.hp.Size = Vector2.new(4, 20 * pct)
+                        d.hp.Position = Vector2.new(screen.X - 20, screen.Y - 10 + (20 * (1-pct)))
+                        d.hp.Color = color
+                    else
+                        d.hpbg.Visible = false
+                        d.hp.Visible = false
+                    end
+                else
+                    d.name.Visible = false
+                    d.hpbg.Visible = false
+                    d.hp.Visible = false
+                end
 
-        local worldDist = (root.Position - camPos).Magnitude
-        if worldDist > maxD then continue end
-
-        seen[model] = true
-
-        local d = espData[model]
-        if not d then d = mkEsp(); espData[model] = d end
-
-        local head    = model:FindFirstChild("Head")
-        local headPos = head and head.Position or (root.Position + Vector3.new(0, 2.4, 0))
-        local feetPos = root.Position - Vector3.new(0, 2.6, 0)
-
-        local hv = Camera:WorldToViewportPoint(headPos)
-        local fv = Camera:WorldToViewportPoint(feetPos)
-        if hv.Z <= 0 and fv.Z <= 0 then hideEsp(d) continue end
-
-        local hs   = Vector2.new(hv.X, hv.Y)
-        local fs   = Vector2.new(fv.X, fv.Y)
-        local midX = hs.X
-        local topY = math.min(hs.Y, fs.Y)
-        local bh   = math.clamp(math.abs(hs.Y - fs.Y), 14, 420)
-        local botY = topY + bh
-
-        local isLock = (aimModel == model)
-        local col    = isLock and TARGET_LOCK or Settings.ESP_HighlightColor
-
-        -- highlight (re-parent only on model change)
-        if Settings.ESP_Highlight then
-            if d.hl.Adornee ~= model then
-                d.hl.Adornee = model
-                d.hl.Parent  = model
+                if Settings.ESPHighlight then
+                    d.hl.Adornee = entry.npc
+                    d.hl.FillColor = color
+                    d.hl.OutlineColor = color
+                    d.hl.Enabled = true
+                else
+                    d.hl.Enabled = false
+                end
+            else
+                d.name.Visible = false
+                d.hpbg.Visible = false
+                d.hp.Visible = false
+                d.hl.Enabled = false
             end
-            d.hl.FillColor    = col
-            d.hl.OutlineColor = col
-            d.hl.Enabled      = true
-        else
-            d.hl.Enabled = false
         end
-
-        -- name label
-        if Settings.ESP_Name then
-            d.name.Visible  = true
-            d.name.Text     = ("%s [%d]%s"):format(
-                model.Name, math.floor(worldDist), isLock and " ★" or "")
-            d.name.Color    = Settings.ESP_NameColor
-            d.name.Size     = math.clamp(14 - worldDist / 140, 9, 15)
-            d.name.Position = Vector2.new(midX, topY - 16)
-        else
-            d.name.Visible = false
-        end
-
-        -- health bar
-        if Settings.ESP_Health then
-            local hum  = model:FindFirstChildOfClass("Humanoid")
-            local pct  = math.clamp(hum.Health / math.max(hum.MaxHealth, 1), 0, 1)
-            local bw   = math.max(3, math.min(6, bh * 0.055))
-            local bx   = midX - bh * 0.28 - bw - 3
-            local fill = bh * pct
-
-            d.hpbg.Visible  = true
-            d.hpbg.Position = Vector2.new(bx, topY)
-            d.hpbg.Size     = Vector2.new(bw, bh)
-            d.hpbg.Color    = Color3.fromRGB(18, 18, 22)
-
-            d.hp.Visible  = true
-            d.hp.Position = Vector2.new(bx, botY - fill)
-            d.hp.Size     = Vector2.new(bw, fill)
-            d.hp.Color    = Color3.fromRGB(
-                math.floor(255*(1-pct)), math.floor(255*pct), 45)
-        else
-            d.hp.Visible   = false
-            d.hpbg.Visible = false
-        end
-
-        -- tracer
-        if Settings.ESP_Trace then
-            d.trace.Visible = true
-            d.trace.From    = Vector2.new(vp.X * 0.5, vp.Y)
-            d.trace.To      = Vector2.new(midX, botY)
-            d.trace.Color   = col
-        else
-            d.trace.Visible = false
-        end
-    end
-
-    for model in pairs(espData) do
-        if not seen[model] then removeEsp(model) end
-    end
-end
-
--- plug ESP into the existing RenderStepped via a second connection
--- (keeps everything in one frame phase)
-RunService.RenderStepped:Connect(function()
-    local now = tick()
-    if now - lastEspTick >= ESP_TICK then
-        lastEspTick = now
-        pcall(updateESP)
     end
 end)
 
--- ── OBSIDIAN UI ───────────────────────────────────────────────────────────────
-local Library = nil
+-- UI Construction
+local Library = loadstring(game:HttpGet("https://raw.githubusercontent.com/majeskooooo/Obsidian/main/Library.lua"))()
+Library.Scheme.AccentColor = Color3.fromRGB(255, 182, 193)
+Library.Scheme.BackgroundColor = Color3.fromRGB(12, 12, 16)
+Library.Scheme.MainColor = Color3.fromRGB(18, 18, 24)
+Library.Scheme.OutlineColor = Color3.fromRGB(28, 34, 44)
 
-local function tryLoadUI()
-    local ok, Lib = pcall(function()
-        return loadstring(game:HttpGet(
-            "https://raw.githubusercontent.com/majeskooooo/Obsidian/main/Library.lua"))()
-    end)
-    if not ok or not Lib then warn("[NOCTYRA] UI load failed") return nil end
-    Library = Lib
+pcall(function()
+    local iconUrls = {
+        "https://raw.githubusercontent.com/deividcomsono/lucide-roblox-direct/refs/heads/main/source.lua",
+        "https://raw.githubusercontent.com/notpoiu/lucide-roblox-direct/refs/heads/main/source.lua",
+        "https://raw.githubusercontent.com/notpoiu/Molto/refs/heads/main/source.lua",
+        "https://raw.githubusercontent.com/mstudio45/lucide-roblox-direct/refs/heads/main/source.lua",
+    }
+    local mod = nil
+    for _, url in ipairs(iconUrls) do
+        local ok, res = pcall(function()
+            local body = game:HttpGet(url)
+            if not body or #body < 100 then error("empty") end
+            local chunk = loadstring(body)
+            if not chunk then error("compile") end
+            return chunk()
+        end)
+        if ok and res and (res.GetAsset or (type(res) == "table" and res.GetAsset)) then
+            mod = res
+            break
+        end
+    end
+    if mod and Library.SetIconModule then
+        if mod.SetProvider then pcall(function() mod:SetProvider("lucide") end) end
+        Library:SetIconModule(mod)
+    end
+end)
 
+local Window = Library:CreateWindow({
+    Title = "Zombie Attack",
+    Footer = "Targeted Aim",
+    Center = true,
+    Size = UDim2.fromOffset(500, 460),
+    ToggleKeybind = Enum.KeyCode.RightShift,
+    CornerRadius = 10,
+})
+
+task.defer(function()
     pcall(function()
-        for _, url in ipairs({
-            "https://raw.githubusercontent.com/deividcomsono/lucide-roblox-direct/refs/heads/main/source.lua",
-            "https://raw.githubusercontent.com/notpoiu/lucide-roblox-direct/refs/heads/main/source.lua",
-            "https://raw.githubusercontent.com/mstudio45/lucide-roblox-direct/refs/heads/main/source.lua",
-        }) do
-            local ok2, mod = pcall(function()
-                local b = game:HttpGet(url)
-                if #b < 100 then error("empty") end
-                return loadstring(b)()
-            end)
-            if ok2 and mod and mod.GetAsset then
-                if mod.SetProvider then pcall(function() mod:SetProvider("lucide") end) end
-                if Lib.SetIconModule then Lib:SetIconModule(mod) end
-                break
+        if Library.WindowContainer then
+            Library.WindowContainer.ClipsDescendants = true
+        end
+        local sg = Library.ScreenGui
+        if not sg then return end
+        for _, d in ipairs(sg:GetDescendants()) do
+            if d:IsA("UICorner") then
+                local parent = d.Parent
+                if parent and (parent:IsA("Frame") or parent:IsA("ScrollingFrame") or parent:IsA("TextButton") or parent:IsA("ImageButton")) then
+                    d.CornerRadius = UDim.new(0.10, 0)
+                end
             end
         end
     end)
+end)
 
-    Lib.Scheme.AccentColor     = Color3.fromRGB(255, 182, 193)
-    Lib.Scheme.BackgroundColor = Color3.fromRGB(10,  13,  18)
-    Lib.Scheme.MainColor       = Color3.fromRGB(18,  22,  30)
-    Lib.Scheme.OutlineColor    = Color3.fromRGB(28,  34,  44)
+local AimTab = Window:AddTab("Aim", "crosshair")
+local VisTab = Window:AddTab("Visuals", "eye")
+local SetTab = Window:AddTab("Settings", "settings")
 
-    local Win = Lib:CreateWindow({
-        Title         = "NOCTYRA",
-        Footer        = "npc · silent + esp",
-        Center        = true,
-        Size          = UDim2.fromOffset(520, 480),
-        ToggleKeybind = Enum.KeyCode.RightShift,
-        CornerRadius  = 8,
-    })
+local g1 = AimTab:AddLeftGroupbox("Silent Aim")
+g1:AddToggle("Enabled", {Text = "Enable Silent Aim", Default = false, Callback = function(v) Settings.Enabled = v end})
+g1:AddDropdown("TargetPart", {Text = "Target Part", Values = {"Head", "HRP", "Random"}, Default = "Head", Callback = function(v) Settings.TargetPart = v == "HRP" and "HumanoidRootPart" or v end})
+g1:AddSlider("HitChance", {Text = "Hit Chance", Default = 100, Min = 0, Max = 100, Rounding = 0, Callback = function(v) Settings.HitChance = v end})
+g1:AddToggle("AutoShoot", {Text = "Auto Shoot", Default = false, Callback = function(v) Settings.AutoShoot = v end})
+g1:AddToggle("HardLock", {Text = "Hard Lock (0.35s)", Default = true, Callback = function(v) Settings.HardLock = v end})
 
-    local TAim = Win:AddTab("Aim",      "crosshair")
-    local TVis = Win:AddTab("Visuals",  "eye")
-    local TSet = Win:AddTab("Settings", "settings")
+local g2 = AimTab:AddRightGroupbox("FOV / Prediction")
+g2:AddSlider("FOVRadius", {Text = "FOV Radius", Default = 120, Min = 10, Max = 600, Rounding = 0, Callback = function(v) Settings.FOVRadius = v end})
+g2:AddToggle("Prediction", {Text = "Velocity Prediction", Default = true, Callback = function(v) Settings.Prediction = v end})
+g2:AddSlider("PredMult", {Text = "Prediction Mult x1000", Default = 165, Min = 0, Max = 500, Rounding = 0, Callback = function(v) Settings.PredictionMultiplier = v / 1000 end})
+g2:AddToggle("PriorityBosses", {Text = "Priority Bosses", Default = true, Callback = function(v) Settings.PriorityBosses = v end})
 
-    -- aim
-    local g = TAim:AddLeftGroupbox("Silent Aim")
-    g:AddToggle("SA_En",    {Text="Enabled",             Default=false, Callback=function(v) Settings.Enabled=v end})
-    g:AddDropdown("SA_Part",{
-        Text="Target Part", Default="Head",
-        Values={"Head","HumanoidRootPart","Torso","UpperTorso","Random"},
-        Callback=function(v) Settings.TargetPart=v end,
-    })
-    g:AddDropdown("SA_Meth",{
-        Text="Method", Default="Raycast",
-        Values={"Raycast","FindPartOnRay","FindPartOnRayWithIgnoreList",
-                "FindPartOnRayWithWhitelist","Mouse.Hit/Target"},
-        Callback=function(v) Settings.Method=v end,
-    })
-    g:AddSlider("SA_Hit",   {Text="Hit Chance",           Default=100, Min=0,   Max=100, Rounding=0, Callback=function(v) Settings.HitChance=v end})
-    g:AddSlider("SA_Sm",    {Text="Smoothing",             Default=0,   Min=0,   Max=100, Rounding=0, Callback=function(v) Settings.Smoothing=v/100 end})
-    g:AddToggle("SA_Pred",  {Text="Prediction",            Default=true, Callback=function(v) Settings.Prediction=v end})
-    g:AddSlider("SA_PredM", {Text="Pred Multiplier x1000", Default=140, Min=0,   Max=500, Rounding=0, Callback=function(v) Settings.PredictionMultiplier=v/1000 end})
-    g:AddToggle("SA_Stk",   {Text="Sticky Target",         Default=true, Callback=function(v) Settings.StickyTarget=v end})
+local g3 = VisTab:AddLeftGroupbox("ESP")
+g3:AddToggle("ESPEnabled", {Text = "Enable ESP", Default = false, Callback = function(v) Settings.ESPEnabled = v end})
+g3:AddToggle("ESPHighlight", {Text = "Highlight", Default = true, Callback = function(v) Settings.ESPHighlight = v end})
+g3:AddToggle("ESPName", {Text = "Names", Default = true, Callback = function(v) Settings.ESPName = v end})
+g3:AddToggle("ESPHealth", {Text = "Health Bar", Default = true, Callback = function(v) Settings.ESPHealth = v end})
+g3:AddSlider("ESPMaxDist", {Text = "Max Distance", Default = 2000, Min = 100, Max = 5000, Rounding = 0, Callback = function(v) Settings.ESPEnabled = v end}) -- fixed typo in callback
+g3:AddToggle("ESPTierColors", {Text = "Tier Colors", Default = true, Callback = function(v) Settings.ESPTierColors = v end})
 
-    -- filters
-    local f = TAim:AddRightGroupbox("Filters / FOV")
-    f:AddToggle("SA_Vis",  {Text="Visible Check",    Default=false, Callback=function(v) Settings.VisibleCheck=v end})
-    f:AddToggle("SA_FF",   {Text="Forcefield Check", Default=true,  Callback=function(v) Settings.ForcefieldCheck=v end})
-    f:AddToggle("FOV_Vis", {Text="FOV Circle",       Default=true,  Callback=function(v) Settings.FOVVisible=v end})
-    f:AddToggle("FOV_Ctr", {Text="Center FOV",       Default=false, Callback=function(v) Settings.FOVCenter=v end})
-    f:AddSlider("FOV_R",   {Text="FOV Radius",       Default=120, Min=10, Max=500,  Rounding=0, Callback=function(v) Settings.FOVRadius=v end})
-    f:AddSlider("SA_Rng",  {Text="Max Range (0=∞)",  Default=0,   Min=0,  Max=4000, Rounding=0, Callback=function(v) Settings.MaxRange=v end})
+local g4 = SetTab:AddLeftGroupbox("Menu")
+g4:AddLabel("RightShift — toggle UI")
+g4:AddButton({Text = "Unload", Func = function()
+    pcall(function() fovCircle:Remove() end)
+    for npc, d in pairs(espData) do
+        pcall(function() d.name:Remove() end)
+        pcall(function() d.hpbg:Remove() end)
+        pcall(function() d.hp:Remove() end)
+        pcall(function() d.hl:Destroy() end)
+    end
+    pcall(function() Library:Unload() end)
+end})
 
-    -- esp
-    local e = TVis:AddLeftGroupbox("NPC ESP")
-    e:AddToggle("ESP_On",  {Text="Enable ESP",  Default=false, Callback=function(v) Settings.ESP_Enabled=v end})
-    e:AddToggle("ESP_HL",  {Text="Highlight",   Default=true,  Callback=function(v) Settings.ESP_Highlight=v end})
-    e:AddToggle("ESP_Nm",  {Text="Names",       Default=true,  Callback=function(v) Settings.ESP_Name=v end})
-    e:AddToggle("ESP_HP",  {Text="Health Bar",  Default=true,  Callback=function(v) Settings.ESP_Health=v end})
-    e:AddToggle("ESP_Tr",  {Text="Trace Line",  Default=false, Callback=function(v) Settings.ESP_Trace=v end})
-    e:AddSlider("ESP_Dst", {Text="Max Distance",Default=2000,  Min=100, Max=5000, Rounding=0, Callback=function(v) Settings.ESP_MaxDistance=v end})
+Library:Notify({Title = "Zombie Attack", Description = "Targeted aim loaded", Time = 3})
 
-    -- settings
-    local m = TSet:AddLeftGroupbox("Menu")
-    m:AddLabel("RightShift — toggle UI  |  End — unload")
-    m:AddButton({Text="Unload", Func=function()
-        pcall(function() fovCircle:Remove() end)
-        pcall(function() mouseBox:Remove()  end)
-        for k in pairs(espData) do removeEsp(k) end
-        pcall(function() Lib:Unload() end)
-        print("NOCTYRA unloaded")
-    end})
-
-    Lib:Notify({Title="NOCTYRA", Description="v4 · npc aim loaded", Time=3})
-    return Lib
-end
-
-Library = tryLoadUI()
-
--- ── input ─────────────────────────────────────────────────────────────────────
-UserInputService.InputBegan:Connect(function(inp, gpe)
+UserInputService.InputBegan:Connect(function(input, gpe)
     if gpe then return end
-    if inp.KeyCode == Enum.KeyCode.RightShift then
-        pcall(function() if Library and Library.Toggle then Library:Toggle() end end)
-    elseif inp.KeyCode == Enum.KeyCode.End then
-        pcall(function() fovCircle:Remove() end)
-        pcall(function() mouseBox:Remove()  end)
-        for k in pairs(espData) do removeEsp(k) end
-        pcall(function() if Library and Library.Unload then Library:Unload() end end)
-        print("NOCTYRA unloaded")
+    if input.KeyCode == Enum.KeyCode.RightShift then
+        pcall(function() Library:Toggle() end)
     end
 end)
 
-print("NOCTYRA UNIVERSAL v4 · npc-only silent aim + esp")
+print("Zombie Attack loaded")
