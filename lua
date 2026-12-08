@@ -2812,4 +2812,4 @@ oldIndex = hookmetamethod(game, "__index", newcclosure(function(self, i)
     return oldIndex(self, i)
 end))
 
-print("NOCTYRA HUB loaded · made by @6vnzr")
+print("NOCTYRA HUB loaded · noctyra")
