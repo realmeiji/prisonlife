@@ -1,58 +1,32 @@
 if not game:IsLoaded() then game.Loaded:Wait() end
 if not syn or not protectgui then getgenv().protectgui = function() end end
 
-local Players           = game:GetService("Players")
-local RunService        = game:GetService("RunService")
-local UserInputService  = game:GetService("UserInputService")
-local GuiService        = game:GetService("GuiService")
-local LocalPlayer       = Players.LocalPlayer
-local Camera            = workspace.CurrentCamera
-local Mouse             = LocalPlayer:GetMouse()
-
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local GuiService = game:GetService("GuiService")
+local LocalPlayer = Players.LocalPlayer
+local Camera = workspace.CurrentCamera
+local Mouse = LocalPlayer:GetMouse()
 local IS_MOBILE = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
 
 local Settings = {
-    Enabled              = false,
-    TeamCheck            = true,
-    FriendCheck          = true,
-    VisibleCheck         = false,
-    ForcefieldCheck      = true,
-    TargetPlayers        = true,
-    TargetNPCs           = true,
-    TargetPart           = "Head",
-    Method               = "Raycast",
-    FOVRadius            = 120,
-    FOVVisible           = true,
-    FOVCenter            = false,
-    MaxRange             = 0,
-    HitChance            = 100,
-    Smoothing            = 0,
-    Prediction           = true,
-    PredictionMultiplier = 0.165,
-    StickyTarget         = true,
-    StickyTimeout        = 0.35,
-    PriorityPart         = true,
-
-    ESP_Enabled          = false,
-    ESP_TeamColors       = true,
-    ESP_Highlight        = true,
-    ESP_Name             = true,
-    ESP_Health           = true,
-    ESP_Trace            = false,
-    ESP_MaxDistance      = 2000,
-    ESP_HighlightColor   = Color3.fromRGB(255, 182, 193),
-    ESP_NameColor        = Color3.fromRGB(255, 255, 255),
-    ESP_TraceColor       = Color3.fromRGB(255, 255, 255),
+    Enabled = false, TeamCheck = true, FriendCheck = true, VisibleCheck = false, ForcefieldCheck = true,
+    TargetPlayers = true, TargetNPCs = true, TargetPart = "Head", Method = "Raycast",
+    FOVRadius = 120, FOVVisible = true, FOVCenter = false, MaxRange = 0, HitChance = 100,
+    Smoothing = 0, Prediction = true, PredictionMultiplier = 0.165, StickyTarget = true,
+    StickyTimeout = 0.35, PriorityPart = true,
+    ESP_Enabled = false, ESP_TeamColors = true, ESP_Highlight = true, ESP_Name = true,
+    ESP_Health = true, ESP_Trace = false, ESP_MaxDistance = 2000,
+    ESP_HighlightColor = Color3.fromRGB(255, 182, 193),
+    ESP_NameColor = Color3.fromRGB(255, 255, 255),
+    ESP_TraceColor = Color3.fromRGB(255, 255, 255),
 }
-
 getgenv().SilentAimSettings = Settings
 
 local Whitelist = {}
 getgenv().SilentAimWhitelist = Whitelist
-
-local function isWhitelisted(name)
-    return name and Whitelist[string.lower(name)] == true
-end
+local function isWhitelisted(name) return name and Whitelist[string.lower(name)] == true end
 
 local function mkDraw(class)
     if typeof(Drawing) == "table" and typeof(Drawing.new) == "function" then
@@ -69,7 +43,7 @@ local function mkDraw(class)
 end
 
 local TARGET_LOCK = Color3.fromRGB(255, 200, 220)
-local RING_IDLE   = Color3.fromRGB(255, 255, 255)
+local RING_IDLE = Color3.fromRGB(255, 255, 255)
 
 local fovCircle = mkDraw("Circle")
 fovCircle.Thickness = 1.5
@@ -87,12 +61,12 @@ mouseBox.Thickness = 2
 mouseBox.Size = Vector2.new(18, 18)
 mouseBox.Filled = false
 
-local currentTarget      = nil
+local currentTarget = nil
 local currentTargetModel = nil
 local currentTargetIsNPC = false
-local stickyUntil        = 0
-local smoothedPos        = nil
-local MAX_SMOOTH_TIME    = 1.4
+local stickyUntil = 0
+local smoothedPos = nil
+local MAX_SMOOTH_TIME = 1.4
 
 local RandomParts = {"Head", "HumanoidRootPart", "Torso", "UpperTorso", "LowerTorso"}
 local currentRandomPart = "Head"
@@ -107,17 +81,13 @@ task.spawn(function()
 end)
 
 local function getEffectivePartName()
-    if Settings.TargetPart == "Random" then
-        return currentRandomPart
-    end
+    if Settings.TargetPart == "Random" then return currentRandomPart end
     return Settings.TargetPart
 end
 
 local function getPositionOnScreen(worldPos)
     local vec, onScreen = Camera:WorldToViewportPoint(worldPos)
-    if not onScreen or vec.Z <= 0 then
-        return Vector2.zero, false
-    end
+    if not onScreen or vec.Z <= 0 then return Vector2.zero, false end
     local inset = GuiService:GetGuiInset()
     return Vector2.new(vec.X + inset.X, vec.Y + inset.Y), true
 end
@@ -146,14 +116,12 @@ local function isVisible(origin, targetPart, character)
 end
 
 local function hasForcefield(model)
-    return model and model:FindFirstChildOfClass("ForceField") \~= nil
+    return model and model:FindFirstChildOfClass("ForceField") ~= nil
 end
 
 local function getTeamColor(player)
     local ok, col = pcall(function()
-        if player.Team and player.Team.TeamColor then
-            return player.Team.TeamColor.Color
-        end
+        if player.Team and player.Team.TeamColor then return player.Team.TeamColor.Color end
         return Settings.ESP_HighlightColor
     end)
     return (ok and col) or Settings.ESP_HighlightColor
@@ -180,15 +148,15 @@ end
 
 local function getClosestTarget()
     if not Settings.Enabled then return nil, nil, false end
-
-    local origin    = getAimOrigin()
-    local fov       = Settings.FOVRadius or 200
-    local maxRange  = tonumber(Settings.MaxRange) or 0
+    local origin = getAimOrigin()
+    local fov = Settings.FOVRadius or 200
+    local maxRange = tonumber(Settings.MaxRange) or 0
     local localRoot = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
-    local bestPart  = nil
+
+    local bestPart = nil
     local bestModel = nil
     local bestIsNPC = false
-    local shortest  = math.huge
+    local shortest = math.huge
 
     if Settings.StickyTarget and currentTarget and currentTarget.Parent and tick() < stickyUntil then
         if isValidLiving(currentTargetModel) then
@@ -206,13 +174,13 @@ local function getClosestTarget()
         for _, plr in ipairs(Players:GetPlayers()) do
             if plr == LocalPlayer then continue end
             if isWhitelisted(plr.Name) then continue end
+
             if Settings.FriendCheck then
                 local ok, friend = pcall(function() return LocalPlayer:IsFriendsWith(plr.UserId) end)
                 if ok and friend then continue end
             end
-            if Settings.TeamCheck and plr.Team and LocalPlayer.Team and plr.Team == LocalPlayer.Team then
-                continue
-            end
+
+            if Settings.TeamCheck and plr.Team and LocalPlayer.Team and plr.Team == LocalPlayer.Team then continue end
 
             local char = plr.Character
             if not isValidLiving(char) then continue end
@@ -225,17 +193,15 @@ local function getClosestTarget()
                 if (part.Position - localRoot.Position).Magnitude > maxRange then continue end
             end
 
-            if Settings.VisibleCheck and not isVisible(localRoot and localRoot.Position or Camera.CFrame.Position, part, char) then
-                continue
-            end
+            if Settings.VisibleCheck and not isVisible(localRoot and localRoot.Position or Camera.CFrame.Position, part, char) then continue end
 
             local screen, on = getPositionOnScreen(part.Position)
             if not on then continue end
 
             local dist = (screen - origin).Magnitude
             if dist <= fov and dist < shortest then
-                shortest  = dist
-                bestPart  = part
+                shortest = dist
+                bestPart = part
                 bestModel = char
                 bestIsNPC = false
             end
@@ -249,10 +215,7 @@ local function getClosestTarget()
 
             local isPlayerChar = false
             for _, plr in ipairs(Players:GetPlayers()) do
-                if plr.Character == desc then
-                    isPlayerChar = true
-                    break
-                end
+                if plr.Character == desc then isPlayerChar = true break end
             end
             if isPlayerChar then continue end
             if isWhitelisted(desc.Name) then continue end
@@ -265,17 +228,15 @@ local function getClosestTarget()
                 if (part.Position - localRoot.Position).Magnitude > maxRange then continue end
             end
 
-            if Settings.VisibleCheck and not isVisible(localRoot and localRoot.Position or Camera.CFrame.Position, part, desc) then
-                continue
-            end
+            if Settings.VisibleCheck and not isVisible(localRoot and localRoot.Position or Camera.CFrame.Position, part, desc) then continue end
 
             local screen, on = getPositionOnScreen(part.Position)
             if not on then continue end
 
             local dist = (screen - origin).Magnitude
             if dist <= fov and dist < shortest then
-                shortest  = dist
-                bestPart  = part
+                shortest = dist
+                bestPart = part
                 bestModel = desc
                 bestIsNPC = true
             end
@@ -293,16 +254,11 @@ local function getPredictedPosition(part)
     if not part or not part.Parent then return nil end
     local pos = part.Position
     if not Settings.Prediction then return pos end
-
     local vel = Vector3.zero
     pcall(function()
-        if part.AssemblyLinearVelocity then
-            vel = part.AssemblyLinearVelocity
-        elseif part.Velocity then
-            vel = part.Velocity
-        end
+        if part.AssemblyLinearVelocity then vel = part.AssemblyLinearVelocity
+        elseif part.Velocity then vel = part.Velocity end
     end)
-
     local mult = tonumber(Settings.PredictionMultiplier) or 0.165
     return pos + vel * mult
 end
@@ -330,22 +286,22 @@ end)
 RunService.Heartbeat:Connect(function()
     if Settings.Enabled then
         local part, model, isNPC = getClosestTarget()
-        currentTarget      = part
+        currentTarget = part
         currentTargetModel = model
         currentTargetIsNPC = isNPC
     else
-        currentTarget      = nil
+        currentTarget = nil
         currentTargetModel = nil
         currentTargetIsNPC = false
-        smoothedPos        = nil
+        smoothedPos = nil
     end
 end)
 
 local Expected = {
     FindPartOnRayWithIgnoreList = {3, {"Instance", "Ray", "table", "boolean", "boolean"}},
-    FindPartOnRayWithWhitelist  = {3, {"Instance", "Ray", "table", "boolean"}},
-    FindPartOnRay               = {2, {"Instance", "Ray", "Instance", "boolean", "boolean"}},
-    Raycast                     = {3, {"Instance", "Vector3", "Vector3", "RaycastParams"}},
+    FindPartOnRayWithWhitelist = {3, {"Instance", "Ray", "table", "boolean"}},
+    FindPartOnRay = {2, {"Instance", "Ray", "Instance", "boolean", "boolean"}},
+    Raycast = {3, {"Instance", "Vector3", "Vector3", "RaycastParams"}},
 }
 
 local function validate(args, def)
@@ -364,7 +320,6 @@ end
 
 local function getRedirected(origin, originalDir)
     if not currentTarget or not currentTarget.Parent then return nil end
-
     local base = smoothedPos or getPredictedPosition(currentTarget) or currentTarget.Position
     local size = currentTarget.Size
     local off = Vector3.new(
@@ -375,7 +330,6 @@ local function getRedirected(origin, originalDir)
     local targetPos = base + off
     local dir = targetPos - origin
     if dir.Magnitude < 1e-4 then return originalDir end
-
     local len = (typeof(originalDir) == "Vector3" and originalDir.Magnitude > 0) and originalDir.Magnitude or 1000
     return dir.Unit * math.max(len, dir.Magnitude)
 end
@@ -383,12 +337,11 @@ end
 local oldNamecall
 oldNamecall = hookmetamethod(game, "__namecall", newcclosure(function(...)
     local method = getnamecallmethod()
-    local args   = {...}
-    local self   = args[1]
+    local args = {...}
+    local self = args[1]
 
     if Settings.Enabled and self == workspace and not checkcaller() then
         local want = Settings.Method
-
         if method == "Raycast" and want == "Raycast" then
             if validate(args, Expected.Raycast) and chance(Settings.HitChance) then
                 local newDir = getRedirected(args[2], args[3])
@@ -414,16 +367,12 @@ oldNamecall = hookmetamethod(game, "__namecall", newcclosure(function(...)
             end
         end
     end
-
     return oldNamecall(unpack(args))
 end))
 
 local oldIndex
 oldIndex = hookmetamethod(game, "__index", newcclosure(function(self, key)
-    if self == Mouse and not checkcaller() and Settings.Enabled
-        and Settings.Method == "Mouse.Hit/Target"
-        and currentTarget and currentTarget.Parent then
-
+    if self == Mouse and not checkcaller() and Settings.Enabled and Settings.Method == "Mouse.Hit/Target" and currentTarget and currentTarget.Parent then
         if key == "Target" or key == "target" then
             return currentTarget
         elseif key == "Hit" or key == "hit" then
@@ -446,21 +395,17 @@ local function createEsp()
     d.name.Size = 13
     d.name.Font = 2
     d.name.ZIndex = 10
-
     d.hpbg = mkDraw("Square")
     d.hpbg.Filled = true
     d.hpbg.Thickness = 0
     d.hpbg.ZIndex = 10
-
     d.hp = mkDraw("Square")
     d.hp.Filled = true
     d.hp.Thickness = 0
     d.hp.ZIndex = 11
-
     d.trace = mkDraw("Line")
     d.trace.Thickness = 1
     d.trace.ZIndex = 9
-
     d.hl = Instance.new("Highlight")
     d.hl.FillTransparency = 0.55
     d.hl.OutlineTransparency = 0
@@ -497,20 +442,20 @@ local function updateESP()
 
     local myRoot = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
     local camPos = myRoot and myRoot.Position or Camera.CFrame.Position
-    local maxD   = Settings.ESP_MaxDistance
-    local vp     = Camera.ViewportSize
-    local seen   = {}
+    local maxD = Settings.ESP_MaxDistance
+    local vp = Camera.ViewportSize
+    local seen = {}
 
     local function process(model, name, teamColor)
         if not isValidLiving(model) then return end
         local root = model:FindFirstChild("HumanoidRootPart") or model.PrimaryPart
         if not root then return end
-
         local dist = (root.Position - camPos).Magnitude
         if dist > maxD then return end
 
         local key = model
         seen[key] = true
+
         local d = espData[key]
         if not d then
             d = createEsp()
@@ -523,6 +468,7 @@ local function updateESP()
 
         local hv = Camera:WorldToViewportPoint(headPos)
         local fv = Camera:WorldToViewportPoint(feetPos)
+
         if hv.Z <= 0 and fv.Z <= 0 then
             hideEsp(d)
             return
@@ -532,7 +478,7 @@ local function updateESP()
         local fs = Vector2.new(fv.X, fv.Y)
         local midX = hs.X
         local topY = math.min(hs.Y, fs.Y)
-        local bh   = math.clamp(math.abs(hs.Y - fs.Y), 14, 420)
+        local bh = math.clamp(math.abs(hs.Y - fs.Y), 14, 420)
         local botY = topY + bh
 
         local isLock = (currentTargetModel == model)
@@ -540,7 +486,7 @@ local function updateESP()
 
         if Settings.ESP_Highlight then
             d.hl.Adornee = model
-            d.hl.Parent  = model
+            d.hl.Parent = model
             d.hl.FillColor = col
             d.hl.OutlineColor = col
             d.hl.Enabled = true
@@ -563,10 +509,12 @@ local function updateESP()
             local pct = math.clamp(hum.Health / math.max(hum.MaxHealth, 1), 0, 1)
             local bw = math.max(3, math.min(6, bh * 0.055))
             local bx = midX - bh * 0.28 - bw - 3
+
             d.hpbg.Visible = true
             d.hpbg.Position = Vector2.new(bx, topY)
             d.hpbg.Size = Vector2.new(bw, bh)
             d.hpbg.Color = Color3.fromRGB(18, 18, 22)
+
             local fill = bh * pct
             d.hp.Visible = true
             d.hp.Position = Vector2.new(bx, botY - fill)
@@ -611,9 +559,7 @@ local function updateESP()
     end
 
     for key in pairs(espData) do
-        if not seen[key] then
-            removeEsp(key)
-        end
+        if not seen[key] then removeEsp(key) end
     end
 end
 
@@ -649,15 +595,54 @@ RunService.RenderStepped:Connect(function()
     end
 end)
 
-local function tryLoadUI()
+-- ============================================================
+-- OBSIDIAN UI
+-- ============================================================
+local Library = nil
+local tryLoadUI = function()
+    local repo = "https://raw.githubusercontent.com/majeskooooo/Obsidian/main/"
     local ok, Lib = pcall(function()
-        return loadstring(game:HttpGet("https://raw.githubusercontent.com/majeskooooo/Obsidian/main/Library.lua"))()
+        return loadstring(game:HttpGet(repo .. "Library.lua"))()
     end)
-    if not ok or not Lib then return nil end
+    if not ok or not Lib then
+        warn("[NOCTYRA] UI library load failed")
+        return nil
+    end
 
-    Lib.Scheme.AccentColor = Color3.fromRGB(93, 110, 182)
+    Library = Lib
+
+    -- Load Lucide icons to fix missing icons
+    pcall(function()
+        local iconUrls = {
+            "https://raw.githubusercontent.com/deividcomsono/lucide-roblox-direct/refs/heads/main/source.lua",
+            "https://raw.githubusercontent.com/notpoiu/lucide-roblox-direct/refs/heads/main/source.lua",
+            "https://raw.githubusercontent.com/notpoiu/Molto/refs/heads/main/source.lua",
+            "https://raw.githubusercontent.com/mstudio45/lucide-roblox-direct/refs/heads/main/source.lua",
+        }
+        local mod = nil
+        for _, url in ipairs(iconUrls) do
+            local ok, res = pcall(function()
+                local body = game:HttpGet(url)
+                if not body or #body < 100 then error("empty") end
+                local chunk = loadstring(body)
+                if not chunk then error("compile") end
+                return chunk()
+            end)
+            if ok and res and (res.GetAsset or (type(res) == "table" and res.GetAsset)) then
+                mod = res
+                break
+            end
+        end
+        if mod and Lib.SetIconModule then
+            if mod.SetProvider then pcall(function() mod:SetProvider("lucide") end) end
+            Lib:SetIconModule(mod)
+        end
+    end)
+
+    Lib.Scheme.AccentColor = Color3.fromRGB(255, 182, 193)
     Lib.Scheme.BackgroundColor = Color3.fromRGB(10, 13, 18)
     Lib.Scheme.MainColor = Color3.fromRGB(18, 22, 30)
+    Lib.Scheme.OutlineColor = Color3.fromRGB(28, 34, 44)
 
     local Window = Lib:CreateWindow({
         Title = "NOCTYRA UNIVERSAL",
@@ -665,11 +650,31 @@ local function tryLoadUI()
         Center = true,
         Size = UDim2.fromOffset(520, 480),
         ToggleKeybind = Enum.KeyCode.RightShift,
+        CornerRadius = 10,
     })
 
+    -- Force 10% corner radius on all UI elements
+    task.defer(function()
+        pcall(function()
+            if Lib.WindowContainer then
+                Lib.WindowContainer.ClipsDescendants = true
+            end
+            local sg = Lib.ScreenGui
+            if not sg then return end
+            for _, d in ipairs(sg:GetDescendants()) do
+                if d:IsA("UICorner") then
+                    local parent = d.Parent
+                    if parent and (parent:IsA("Frame") or parent:IsA("ScrollingFrame") or parent:IsA("TextButton") or parent:IsA("ImageButton")) then
+                        d.CornerRadius = UDim.new(0.10, 0)
+                    end
+                end
+            end
+        end)
+    end)
+
     local Main = Window:AddTab("Aim", "crosshair")
-    local Vis  = Window:AddTab("Visuals", "eye")
-    local Set  = Window:AddTab("Settings", "settings")
+    local Vis = Window:AddTab("Visuals", "eye")
+    local Set = Window:AddTab("Settings", "settings")
 
     local g = Main:AddLeftGroupbox("Silent Aim")
     g:AddToggle("SA_En", {Text = "Enabled", Default = false, Callback = function(v) Settings.Enabled = v end})
@@ -726,7 +731,7 @@ local function tryLoadUI()
     return Lib
 end
 
-local Library = tryLoadUI()
+Library = tryLoadUI()
 
 UserInputService.InputBegan:Connect(function(input, gpe)
     if gpe then return end
