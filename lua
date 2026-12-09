@@ -109,11 +109,8 @@ local SilentAimSettings = {
     Enabled = false, TeamCheck = false, VisibleCheck = false,
     TargetPart = "HumanoidRootPart", SilentAimMethod = "Raycast",
     FOVRadius = 130, FOVVisible = false, FOVCenter = false,
-    SilentAimRange = 500, -- world studs max (Precision-style); 0 = unlimited
     ShowSilentAimTarget = false, MouseHitPrediction = false, MouseHitPredictionAmount = 0.165,
-    HitChance = 100,
-    Smoothing = 0, -- 0..1 Precision-style; 0 = instant lock
-    TargetCop = true, TargetInmate = true, TargetCriminal = true,
+    HitChance = 100, TargetCop = true, TargetInmate = true, TargetCriminal = true,
     ForcefieldCheck = true, FriendCheck = true, TargetingMode = "Manual",
     ESP_Enabled = false, ESP_Team = false, ESP_Highlight = true, ESP_Name = true,
     ESP_Health = true, ESP_Trace = false, ESP_MaxDistance = 1500,
@@ -134,8 +131,6 @@ local SilentAimSettings = {
     WorldGradient = false,
     -- blank hotkeys (user binds in UI); nil/None = unbound
     Hotkeys = {},
-    -- Sprint hold (hotkey toggles holding LeftShift)
-    MacroSprintActive = false,
 }
 
 getgenv().SilentAimSettings = SilentAimSettings
@@ -174,7 +169,7 @@ local FindFirstChild = game.FindFirstChild
 local RenderStepped = RunService.RenderStepped
 local GetMouseLocation = UserInputService.GetMouseLocation
 -- Precision Hub target parts
-local RandomPartNames = {"Head", "Left Arm", "Right Arm"} -- Random cycles only these
+local RandomPartNames = {"Head", "Torso", "Left Arm", "Right Arm", "Left Leg", "Right Leg", "HumanoidRootPart"}
 local CurrentRandomPart = "HumanoidRootPart"
 local ValidTargetParts = RandomPartNames
 
@@ -196,9 +191,6 @@ end
 
 -- MUST be declared before getRedirectedDirection (Lua upvalue order)
 local currentTarget = nil
--- Precision exponential smoothing aim point (nil when no target)
-local smoothedTargetPosition = nil
-local MAX_SMOOTH_TIME = 1.5 -- same as Precision Hub
 
 local PredictionAmount = 0.165
 
@@ -339,9 +331,7 @@ local function getSpreadDirection(Origin, OriginalDirection, HitPart)
         RandomOffset = Vector3.new(0.1, 0.1, 0.1)
     end
 
-    -- Precision: aim at smoothed point when available, else live part position
-    local BasePosition = smoothedTargetPosition or HitPart.Position
-    local TargetPosition = BasePosition + RandomOffset
+    local TargetPosition = HitPart.Position + RandomOffset
     local NewDirection = TargetPosition - Origin
     local NewDistance = NewDirection.Magnitude
 
@@ -441,8 +431,6 @@ local function getClosestPlayer()
     local shortest = math.huge
     local origin = getAimOrigin()
     local fov = SilentAimSettings.FOVRadius or 2000
-    local maxRange = tonumber(SilentAimSettings.SilentAimRange) or 0
-    local localRoot = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
     for _, Player in next, GetPlayers(Players) do
         if Player == LocalPlayer then continue end
         if isWhitelisted(Player) then continue end
@@ -462,11 +450,6 @@ local function getClosestPlayer()
         local HumanoidRootPart = FindFirstChild(Character, "HumanoidRootPart")
         local Humanoid = FindFirstChild(Character, "Humanoid")
         if not HumanoidRootPart or not Humanoid or Humanoid.Health <= 0 then continue end
-        -- Precision: world-range gate (studs). 0 / nil = unlimited
-        if maxRange > 0 and localRoot then
-            local worldDist = (HumanoidRootPart.Position - localRoot.Position).Magnitude
-            if worldDist > maxRange then continue end
-        end
         -- Precision: resolve effective part name (Random rotates on its own timer)
         local partInstance = FindFirstChild(Character, getEffectiveTargetPart()) or HumanoidRootPart
         if not partInstance then continue end
@@ -523,40 +506,9 @@ local AutoShootRaycastInProgress = false
 local gunModNames = {"AK-47", "Remington 870", "M9", "M700", "M4A1", "FAL", "MP5", "Revolver", "Taser"}
 
 local function getSmoothedTargetPosition()
-    -- used by autoshoot; prefer smoothed aim point (Precision)
-    if smoothedTargetPosition then
-        return smoothedTargetPosition
-    end
-    if currentTarget and currentTarget.Parent then
-        return currentTarget.Position
-    end
+    if currentTarget and currentTarget.Parent then return currentTarget.Position end
     return nil
 end
-
--- Precision Hub exponential smoothing — runs every frame
--- tau = Smoothing * 1.5; alpha = 1 - exp(-dt/tau); Smoothing 0 = snap
-RunService.RenderStepped:Connect(function(deltaTime)
-    if SilentAimSettings.Enabled and currentTarget and currentTarget.Parent then
-        local goal = currentTarget.Position
-        if not smoothedTargetPosition then
-            smoothedTargetPosition = goal
-        else
-            local smooth = tonumber(SilentAimSettings.Smoothing) or 0
-            if smooth <= 0 then
-                smoothedTargetPosition = goal
-            else
-                local tau = smooth * MAX_SMOOTH_TIME
-                local alpha = 1
-                if tau > 0.0001 then
-                    alpha = 1 - math.exp(-deltaTime / tau)
-                end
-                smoothedTargetPosition = smoothedTargetPosition:Lerp(goal, alpha)
-            end
-        end
-    else
-        smoothedTargetPosition = nil
-    end
-end)
 
 local function getRedirectedDirectionForAutoShoot(Origin)
     local pos = getSmoothedTargetPosition()
@@ -1291,71 +1243,6 @@ UserInputService.InputBegan:Connect(function(input, processed)
 end)
 
 getgenv().SilentAimSettings = SilentAimSettings
-
-
--- ===================== SPRINT (hold LeftShift) =====================
--- Toggle / hotkey flips hold on/off. While on, LeftShift is held for the user.
-
-local VIM = nil
-pcall(function() VIM = game:GetService("VirtualInputManager") end)
-
-local macroSprintConn = nil
-
-local function macroNotify(msg)
-    pcall(function()
-        if Library and Library.Notify then
-            Library:Notify(msg, 2)
-        end
-    end)
-end
-
-local function sendKey(key, down)
-    if not VIM then return end
-    pcall(function()
-        VIM:SendKeyEvent(down, key, false, game)
-    end)
-end
-
-local function applyMacroSprintState()
-    if SilentAimSettings.MacroSprintActive then
-        -- keep shift held while sprint is on
-        sendKey(Enum.KeyCode.LeftShift, true)
-    else
-        sendKey(Enum.KeyCode.LeftShift, false)
-    end
-end
-
-local function toggleMacroSprint()
-    if IS_MOBILE then
-        macroNotify("Sprint is PC only")
-        return
-    end
-    SilentAimSettings.MacroSprintActive = not SilentAimSettings.MacroSprintActive
-    applyMacroSprintState()
-    macroNotify(SilentAimSettings.MacroSprintActive and "Sprint HOLD ON" or "Sprint HOLD OFF")
-end
-
-local function setMacroSprint(on)
-    SilentAimSettings.MacroSprintActive = on == true
-    applyMacroSprintState()
-end
-
--- re-assert hold each frame so shift doesn't drop
-if not macroSprintConn then
-    macroSprintConn = RunService.Heartbeat:Connect(function()
-        if IS_MOBILE then return end
-        if SilentAimSettings.MacroSprintActive then
-            sendKey(Enum.KeyCode.LeftShift, true)
-        end
-    end)
-end
-
-getgenv().NoctyraMacros = {
-    ToggleSprint = toggleMacroSprint,
-    ApplySprint = applyMacroSprintState,
-    SetSprint = setMacroSprint,
-}
-
 
 -- ===================== NOCTYRA HUB UI =====================
 -- Window header logo
@@ -2149,18 +2036,6 @@ local function loadUI()
         Text = "Hit Chance", Default = SilentAimSettings.HitChance, Min = 0, Max = 100, Rounding = 0,
         Callback = function(v) SilentAimSettings.HitChance = v end,
     })
-    aim:AddSlider("SA_Smooth", {
-        Text = "Smoothing",
-        Default = math.floor((tonumber(SilentAimSettings.Smoothing) or 0) * 100),
-        Min = 0, Max = 100, Rounding = 0,
-        Callback = function(v)
-            SilentAimSettings.Smoothing = (tonumber(v) or 0) / 100
-            if SilentAimSettings.Smoothing <= 0 then
-                smoothedTargetPosition = nil
-            end
-        end,
-    })
-    aim:AddLabel("Smoothing 0 = instant · higher = lag behind")
     addToggle(aim, "SA_FF", "Forcefield Check", SilentAimSettings.ForcefieldCheck, function(v) SilentAimSettings.ForcefieldCheck = v end)
     addToggleHK(aim, "SA_Auto", "Autoshoot", SilentAimSettings.AutoshootEnabled, function(v) SilentAimSettings.AutoshootEnabled = v end, "Autoshoot")
     aim:AddLabel("Noclip Punch — F (PC only)")
@@ -2178,13 +2053,6 @@ local function loadUI()
         Text = "FOV Radius", Default = SilentAimSettings.FOVRadius, Min = 0, Max = 400, Rounding = 0,
         Callback = function(v) SilentAimSettings.FOVRadius = v end,
     })
-    filters:AddSlider("SA_Range", {
-        Text = "Silent Aim Range",
-        Default = tonumber(SilentAimSettings.SilentAimRange) or 500,
-        Min = 0, Max = 3000, Rounding = 0,
-        Callback = function(v) SilentAimSettings.SilentAimRange = v end,
-    })
-    filters:AddLabel("Range 0 = unlimited (studs)")
 
     local fs = Tabs.Main:AddLeftGroupbox("Fast Switch")
     addToggleHK(fs, "FS_On", "Fast Switch", SilentAimSettings.FastSwitchEnabled, function(v)
@@ -2282,43 +2150,6 @@ local function loadUI()
     we:AddButton({ Text = "TP Cafeteria", Func = function() getgenv().NoctyraTeleports.Cafeteria() end })
     we:AddButton({ Text = "TP Gate", Func = function() getgenv().NoctyraTeleports.Gate() end })
     we:AddButton({ Text = "TP Armory", Func = function() getgenv().NoctyraTeleports.Armory() end })
-
-    -- Sprint: PC only, hotkey toggles LeftShift hold (no toggle button)
-    local mac = Tabs.Player:AddLeftGroupbox("Sprint")
-    SilentAimSettings.Hotkeys["MacroSprint"] = SilentAimSettings.Hotkeys["MacroSprint"] or "None"
-    local sprintLbl = mac:AddLabel("Sprint Toggle")
-    if sprintLbl and sprintLbl.AddKeyPicker then
-        sprintLbl:AddKeyPicker("MacroSprint_HK", {
-            Text = "Hotkey", Default = "None", Mode = "Press", SyncToggleState = false,
-            Callback = function()
-                if getgenv().NoctyraMacros then getgenv().NoctyraMacros.ToggleSprint() end
-            end,
-            ChangedCallback = function(key)
-                local name = typeof(key) == "EnumItem" and key.Name or tostring(key or "None")
-                if name == "" or name == "nil" then name = "None" end
-                SilentAimSettings.Hotkeys["MacroSprint"] = name
-            end,
-        })
-    elseif mac.AddKeyPicker then
-        mac:AddKeyPicker("MacroSprint_HK", {
-            Text = "Sprint Toggle",
-            Default = "None",
-            Mode = "Press",
-            SyncToggleState = false,
-            Callback = function()
-                if getgenv().NoctyraMacros then getgenv().NoctyraMacros.ToggleSprint() end
-            end,
-            ChangedCallback = function(key)
-                local name = typeof(key) == "EnumItem" and key.Name or tostring(key or "None")
-                if name == "" or name == "nil" then name = "None" end
-                SilentAimSettings.Hotkeys["MacroSprint"] = name
-            end,
-        })
-    end
-    registerHotkeyAction("MacroSprint", function()
-        if getgenv().NoctyraMacros then getgenv().NoctyraMacros.ToggleSprint() end
-    end)
-    mac:AddLabel("For PC Only")
 
     -- VISUALS
     local esp = Tabs.Visuals:AddLeftGroupbox("ESP")
@@ -2623,33 +2454,7 @@ UserInputService.InputBegan:Connect(function(input, processed)
     if processed then return end
     -- Silent Aim key is blank by default (set on toggle KeyPicker)
     if input.KeyCode == Enum.KeyCode.RightShift then
-        pcall(function()
-            -- Obsidian / Linoria APIs differ by build; try several, then ScreenGui
-            if not Library then return end
-            if type(Library.Toggle) == "function" then
-                Library:Toggle()
-                return
-            end
-            if type(Library.ToggleMenu) == "function" then
-                Library:ToggleMenu()
-                return
-            end
-            if Library.Toggled ~= nil and type(Library.SetToggled) == "function" then
-                Library:SetToggled(not Library.Toggled)
-                return
-            end
-            local sg = Library.ScreenGui
-            if sg then
-                sg.Enabled = not sg.Enabled
-                return
-            end
-            -- last resort: flip any top-level ScreenGui from the hub
-            for _, g in ipairs(LocalPlayer.PlayerGui:GetChildren()) do
-                if g:IsA("ScreenGui") and (g.Name:find("Obsidian") or g.Name:find("Noctyra") or g.Name:find("Library")) then
-                    g.Enabled = not g.Enabled
-                end
-            end
-        end)
+        pcall(function() if Library and Library.Toggle then Library:Toggle() end end)
     end
     -- Fast Switch bind is blank by default; set via UI KeyPicker
     -- Noclip Punch key is blank by default (set on toggle KeyPicker)
@@ -2707,84 +2512,78 @@ task.spawn(function()
 end)
 
 local oldNamecall
-oldNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
+oldNamecall = hookmetamethod(game, "__namecall", newcclosure(function(...)
     local Method = getnamecallmethod()
+    local Args = {...}
+    local self = Args[1]
 
-    -- Never touch remotes (EatFood, gun shoot, etc.) — pass straight through
-    if Method == "FireServer" or Method == "InvokeServer" or Method == "Fire" or Method == "Invoke" then
-        return oldNamecall(self, ...)
-    end
-
-    -- PreserveSounds: clone gun shot audio; never block original Play
-    -- (AnimationTrack:Play / EatSound:Play must also pass through untouched)
     if Method == "Play" and not checkcaller() then
-        pcall(function()
-            if typeof(self) == "Instance" and self.ClassName == "Sound" then
-                local handle = self.Parent
-                local tool = handle and handle.Parent
-                local char = LocalPlayer.Character
-                if char and tool and tool:IsA("Tool") and tool.Parent == char and tool:GetAttribute("ToolType") == "Gun" then
+        local ok, isSoundClass = pcall(function() return self.ClassName == "Sound" end)
+        if ok and isSoundClass then
+            local tool = self.Parent and self.Parent.Parent
+            local localChar = LocalPlayer.Character
+            if localChar and tool and tool.Parent == localChar and tool.ClassName == "Tool" and tool:GetAttribute("ToolType") == "Gun" then
+                pcall(function()
                     local soundClone = self:Clone()
                     soundClone.Parent = Camera
                     soundClone.Playing = true
-                    task.delay(5, function()
-                        pcall(function() soundClone:Destroy() end)
-                    end)
-                end
+                    task.delay(5, function() pcall(function() soundClone:Destroy() end) end)
+                end)
+                return
             end
-        end)
-        return oldNamecall(self, ...)
+        end
     end
 
-    -- Silent aim: workspace ray methods only
+    -- Silent aim: Precision CalculateChance + Spent redirect on currentTarget
+    -- Chance rolls only on the selected method after ValidateArguments (Precision style)
     if SilentAimSettings.Enabled and self == workspace and not checkcaller() and not AutoShootRaycastInProgress then
         local methodMatch = SilentAimSettings.SilentAimMethod
         local methodLower = typeof(methodMatch) == "string" and methodMatch:lower() or ""
 
-        if Method == "Raycast" and methodMatch == "Raycast" then
-            local origin, direction, params = ...
-            if typeof(origin) == "Vector3" and typeof(direction) == "Vector3" then
+        if Method == "FindPartOnRayWithIgnoreList" and methodMatch == Method then
+            if ValidateArguments(Args, ExpectedArguments.FindPartOnRayWithIgnoreList) then
                 if CalculateChance(SilentAimSettings.HitChance) == true then
-                    local newDir = getRedirectedDirection(origin, direction)
-                    if newDir then
-                        return oldNamecall(self, origin, newDir, params)
-                    end
-                end
-            end
-        elseif Method == "FindPartOnRayWithIgnoreList" and methodMatch == Method then
-            local ray, ignore, terrain, water = ...
-            if typeof(ray) == "Ray" then
-                if CalculateChance(SilentAimSettings.HitChance) == true then
-                    local newDir = getRedirectedDirection(ray.Origin, ray.Direction)
-                    if newDir then
-                        return oldNamecall(self, Ray.new(ray.Origin, newDir), ignore, terrain, water)
+                    local r = Args[2]
+                    local NewDir = getRedirectedDirection(r.Origin, r.Direction)
+                    if NewDir then
+                        Args[2] = Ray.new(r.Origin, NewDir)
                     end
                 end
             end
         elseif Method == "FindPartOnRayWithWhitelist" and methodMatch == Method then
-            local ray, whitelist, water = ...
-            if typeof(ray) == "Ray" then
+            if ValidateArguments(Args, ExpectedArguments.FindPartOnRayWithWhitelist) then
                 if CalculateChance(SilentAimSettings.HitChance) == true then
-                    local newDir = getRedirectedDirection(ray.Origin, ray.Direction)
-                    if newDir then
-                        return oldNamecall(self, Ray.new(ray.Origin, newDir), whitelist, water)
+                    local r = Args[2]
+                    local NewDir = getRedirectedDirection(r.Origin, r.Direction)
+                    if NewDir then
+                        Args[2] = Ray.new(r.Origin, NewDir)
                     end
                 end
             end
         elseif (Method == "FindPartOnRay" or Method == "findPartOnRay") and methodLower == Method:lower() then
-            local ray, ignore, terrain, water = ...
-            if typeof(ray) == "Ray" then
+            if ValidateArguments(Args, ExpectedArguments.FindPartOnRay) then
                 if CalculateChance(SilentAimSettings.HitChance) == true then
-                    local newDir = getRedirectedDirection(ray.Origin, ray.Direction)
-                    if newDir then
-                        return oldNamecall(self, Ray.new(ray.Origin, newDir), ignore, terrain, water)
+                    local r = Args[2]
+                    local NewDir = getRedirectedDirection(r.Origin, r.Direction)
+                    if NewDir then
+                        Args[2] = Ray.new(r.Origin, NewDir)
+                    end
+                end
+            end
+        elseif Method == "Raycast" and methodMatch == Method then
+            if ValidateArguments(Args, ExpectedArguments.Raycast) then
+                if CalculateChance(SilentAimSettings.HitChance) == true then
+                    local o = Args[2]
+                    local d = Args[3]
+                    local NewDir = getRedirectedDirection(o, d)
+                    if NewDir then
+                        Args[3] = NewDir
                     end
                 end
             end
         end
     end
-
-    return oldNamecall(self, ...)
+    return oldNamecall(unpack(Args))
 end))
 
 local oldIndex = nil
