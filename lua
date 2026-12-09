@@ -134,8 +134,7 @@ local SilentAimSettings = {
     WorldGradient = false,
     -- blank hotkeys (user binds in UI); nil/None = unbound
     Hotkeys = {},
-    -- Sprint only (kept from ORB macro port)
-    MacroSprintMode = "Off", -- Off | Toggle | Always
+    -- Sprint hold (hotkey toggles holding LeftShift)
     MacroSprintActive = false,
 }
 
@@ -175,7 +174,7 @@ local FindFirstChild = game.FindFirstChild
 local RenderStepped = RunService.RenderStepped
 local GetMouseLocation = UserInputService.GetMouseLocation
 -- Precision Hub target parts
-local RandomPartNames = {"Head", "Torso", "Left Arm", "Right Arm", "Left Leg", "Right Leg", "HumanoidRootPart"}
+local RandomPartNames = {"Head", "Left Arm", "Right Arm"} -- Random cycles only these
 local CurrentRandomPart = "HumanoidRootPart"
 local ValidTargetParts = RandomPartNames
 
@@ -1294,8 +1293,8 @@ end)
 getgenv().SilentAimSettings = SilentAimSettings
 
 
--- ===================== SPRINT =====================
--- Kept from ORB macro port. Other macros removed.
+-- ===================== SPRINT (hold LeftShift) =====================
+-- Toggle / hotkey flips hold on/off. While on, LeftShift is held for the user.
 
 local VIM = nil
 pcall(function() VIM = game:GetService("VirtualInputManager") end)
@@ -1318,46 +1317,35 @@ local function sendKey(key, down)
 end
 
 local function applyMacroSprintState()
-    local mode = SilentAimSettings.MacroSprintMode or "Off"
-    local char = LocalPlayer.Character
-    local hum = char and char:FindFirstChildOfClass("Humanoid")
-    if mode == "Off" then
-        sendKey(Enum.KeyCode.LeftShift, false)
-        if hum and SilentAimSettings.SpeedValue then
-            pcall(function() hum.WalkSpeed = SilentAimSettings.SpeedValue end)
-        end
-        return
-    end
-    if mode == "Always" or (mode == "Toggle" and SilentAimSettings.MacroSprintActive) then
+    if SilentAimSettings.MacroSprintActive then
+        -- keep shift held while sprint is on
         sendKey(Enum.KeyCode.LeftShift, true)
-        if hum then
-            local base = tonumber(SilentAimSettings.SpeedValue) or 16
-            pcall(function() hum.WalkSpeed = math.max(base, 24) end)
-        end
     else
         sendKey(Enum.KeyCode.LeftShift, false)
-        if hum and SilentAimSettings.SpeedValue then
-            pcall(function() hum.WalkSpeed = SilentAimSettings.SpeedValue end)
-        end
     end
 end
 
 local function toggleMacroSprint()
-    local mode = SilentAimSettings.MacroSprintMode or "Off"
-    if mode ~= "Toggle" then
-        macroNotify("Sprint mode is not Toggle")
+    if IS_MOBILE then
+        macroNotify("Sprint is PC only")
         return
     end
     SilentAimSettings.MacroSprintActive = not SilentAimSettings.MacroSprintActive
     applyMacroSprintState()
-    macroNotify(SilentAimSettings.MacroSprintActive and "Sprint ON" or "Sprint OFF")
+    macroNotify(SilentAimSettings.MacroSprintActive and "Sprint HOLD ON" or "Sprint HOLD OFF")
 end
 
+local function setMacroSprint(on)
+    SilentAimSettings.MacroSprintActive = on == true
+    applyMacroSprintState()
+end
+
+-- re-assert hold each frame so shift doesn't drop
 if not macroSprintConn then
     macroSprintConn = RunService.Heartbeat:Connect(function()
-        local mode = SilentAimSettings.MacroSprintMode or "Off"
-        if mode == "Always" or (mode == "Toggle" and SilentAimSettings.MacroSprintActive) then
-            applyMacroSprintState()
+        if IS_MOBILE then return end
+        if SilentAimSettings.MacroSprintActive then
+            sendKey(Enum.KeyCode.LeftShift, true)
         end
     end)
 end
@@ -1365,6 +1353,7 @@ end
 getgenv().NoctyraMacros = {
     ToggleSprint = toggleMacroSprint,
     ApplySprint = applyMacroSprintState,
+    SetSprint = setMacroSprint,
 }
 
 
@@ -2294,53 +2283,28 @@ local function loadUI()
     we:AddButton({ Text = "TP Gate", Func = function() getgenv().NoctyraTeleports.Gate() end })
     we:AddButton({ Text = "TP Armory", Func = function() getgenv().NoctyraTeleports.Armory() end })
 
-    -- Sprint (kept from ORB macro port)
+    -- Sprint: PC only, hotkey toggles LeftShift hold (no toggle button)
     local mac = Tabs.Player:AddLeftGroupbox("Sprint")
-    mac:AddLabel("Sprint modes")
-
-    do
-        local modes = { "Off", "Toggle", "Always" }
-        local ids = {}
-        local lock = false
-        local function setMode(m)
-            SilentAimSettings.MacroSprintMode = m
-            if m ~= "Toggle" then SilentAimSettings.MacroSprintActive = (m == "Always") end
-            if getgenv().NoctyraMacros and getgenv().NoctyraMacros.ApplySprint then
-                getgenv().NoctyraMacros.ApplySprint()
-            end
-        end
-        for i, name in ipairs(modes) do
-            local idx = "MAC_Sprint_" .. i
-            ids[name] = idx
-            addToggle(mac, idx, "Sprint · " .. name, (SilentAimSettings.MacroSprintMode or "Off") == name, function(v)
-                if lock then return end
-                if v then
-                    lock = true
-                    setMode(name)
-                    for other, otherIdx in pairs(ids) do
-                        if other ~= name then
-                            local t = Library.Toggles and Library.Toggles[otherIdx]
-                            if t and t.SetValue then pcall(function() t:SetValue(false) end) end
-                        end
-                    end
-                    lock = false
-                else
-                    if (SilentAimSettings.MacroSprintMode or "Off") == name then
-                        lock = true
-                        local t = Library.Toggles and Library.Toggles[idx]
-                        if t and t.SetValue then pcall(function() t:SetValue(true) end) end
-                        lock = false
-                    end
-                end
-            end)
-        end
-    end
-
     SilentAimSettings.Hotkeys["MacroSprint"] = SilentAimSettings.Hotkeys["MacroSprint"] or "None"
-    local sprintLbl = mac:AddLabel("Sprint Toggle Key")
+    local sprintLbl = mac:AddLabel("Sprint Toggle")
     if sprintLbl and sprintLbl.AddKeyPicker then
         sprintLbl:AddKeyPicker("MacroSprint_HK", {
             Text = "Hotkey", Default = "None", Mode = "Press", SyncToggleState = false,
+            Callback = function()
+                if getgenv().NoctyraMacros then getgenv().NoctyraMacros.ToggleSprint() end
+            end,
+            ChangedCallback = function(key)
+                local name = typeof(key) == "EnumItem" and key.Name or tostring(key or "None")
+                if name == "" or name == "nil" then name = "None" end
+                SilentAimSettings.Hotkeys["MacroSprint"] = name
+            end,
+        })
+    elseif mac.AddKeyPicker then
+        mac:AddKeyPicker("MacroSprint_HK", {
+            Text = "Sprint Toggle",
+            Default = "None",
+            Mode = "Press",
+            SyncToggleState = false,
             Callback = function()
                 if getgenv().NoctyraMacros then getgenv().NoctyraMacros.ToggleSprint() end
             end,
@@ -2354,6 +2318,7 @@ local function loadUI()
     registerHotkeyAction("MacroSprint", function()
         if getgenv().NoctyraMacros then getgenv().NoctyraMacros.ToggleSprint() end
     end)
+    mac:AddLabel("For PC Only")
 
     -- VISUALS
     local esp = Tabs.Visuals:AddLeftGroupbox("ESP")
@@ -2658,7 +2623,33 @@ UserInputService.InputBegan:Connect(function(input, processed)
     if processed then return end
     -- Silent Aim key is blank by default (set on toggle KeyPicker)
     if input.KeyCode == Enum.KeyCode.RightShift then
-        pcall(function() if Library and Library.Toggle then Library:Toggle() end end)
+        pcall(function()
+            -- Obsidian / Linoria APIs differ by build; try several, then ScreenGui
+            if not Library then return end
+            if type(Library.Toggle) == "function" then
+                Library:Toggle()
+                return
+            end
+            if type(Library.ToggleMenu) == "function" then
+                Library:ToggleMenu()
+                return
+            end
+            if Library.Toggled ~= nil and type(Library.SetToggled) == "function" then
+                Library:SetToggled(not Library.Toggled)
+                return
+            end
+            local sg = Library.ScreenGui
+            if sg then
+                sg.Enabled = not sg.Enabled
+                return
+            end
+            -- last resort: flip any top-level ScreenGui from the hub
+            for _, g in ipairs(LocalPlayer.PlayerGui:GetChildren()) do
+                if g:IsA("ScreenGui") and (g.Name:find("Obsidian") or g.Name:find("Noctyra") or g.Name:find("Library")) then
+                    g.Enabled = not g.Enabled
+                end
+            end
+        end)
     end
     -- Fast Switch bind is blank by default; set via UI KeyPicker
     -- Noclip Punch key is blank by default (set on toggle KeyPicker)
@@ -2718,28 +2709,30 @@ end)
 local oldNamecall
 oldNamecall = hookmetamethod(game, "__namecall", newcclosure(function(...)
     local Method = getnamecallmethod()
-    local Args = {...}
+    -- table.pack keeps exact argc (nil holes). plain {...} + unpack drops trailing nils
+    -- and can break remotes like EatFood:FireServer(...)
+    local Args = table.pack(...)
     local self = Args[1]
 
+    -- PreserveSounds: clone gun shot sound, but ALWAYS still call original Play
     if Method == "Play" and not checkcaller() then
         local ok, isSoundClass = pcall(function() return self.ClassName == "Sound" end)
         if ok and isSoundClass then
             local tool = self.Parent and self.Parent.Parent
             local localChar = LocalPlayer.Character
-            if localChar and tool and tool.Parent == localChar and tool.ClassName == "Tool" and tool:GetAttribute("ToolType") == "Gun" then
+            if localChar and tool and tool.Parent == localChar and tool:IsA("Tool") and tool:GetAttribute("ToolType") == "Gun" then
                 pcall(function()
                     local soundClone = self:Clone()
                     soundClone.Parent = Camera
                     soundClone.Playing = true
                     task.delay(5, function() pcall(function() soundClone:Destroy() end) end)
                 end)
-                return
+                -- do not return early — original Play must run
             end
         end
     end
 
-    -- Silent aim: Precision CalculateChance + Spent redirect on currentTarget
-    -- Chance rolls only on the selected method after ValidateArguments (Precision style)
+    -- Silent aim: only rewrite workspace ray methods (never FireServer / remotes)
     if SilentAimSettings.Enabled and self == workspace and not checkcaller() and not AutoShootRaycastInProgress then
         local methodMatch = SilentAimSettings.SilentAimMethod
         local methodLower = typeof(methodMatch) == "string" and methodMatch:lower() or ""
@@ -2787,7 +2780,7 @@ oldNamecall = hookmetamethod(game, "__namecall", newcclosure(function(...)
             end
         end
     end
-    return oldNamecall(unpack(Args))
+    return oldNamecall(table.unpack(Args, 1, Args.n))
 end))
 
 local oldIndex = nil
