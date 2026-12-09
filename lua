@@ -2707,80 +2707,84 @@ task.spawn(function()
 end)
 
 local oldNamecall
-oldNamecall = hookmetamethod(game, "__namecall", newcclosure(function(...)
+oldNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
     local Method = getnamecallmethod()
-    -- table.pack keeps exact argc (nil holes). plain {...} + unpack drops trailing nils
-    -- and can break remotes like EatFood:FireServer(...)
-    local Args = table.pack(...)
-    local self = Args[1]
 
-    -- PreserveSounds: clone gun shot sound, but ALWAYS still call original Play
+    -- Never touch remotes (EatFood, gun shoot, etc.) — pass straight through
+    if Method == "FireServer" or Method == "InvokeServer" or Method == "Fire" or Method == "Invoke" then
+        return oldNamecall(self, ...)
+    end
+
+    -- PreserveSounds: clone gun shot audio; never block original Play
+    -- (AnimationTrack:Play / EatSound:Play must also pass through untouched)
     if Method == "Play" and not checkcaller() then
-        local ok, isSoundClass = pcall(function() return self.ClassName == "Sound" end)
-        if ok and isSoundClass then
-            local tool = self.Parent and self.Parent.Parent
-            local localChar = LocalPlayer.Character
-            if localChar and tool and tool.Parent == localChar and tool:IsA("Tool") and tool:GetAttribute("ToolType") == "Gun" then
-                pcall(function()
+        pcall(function()
+            if typeof(self) == "Instance" and self.ClassName == "Sound" then
+                local handle = self.Parent
+                local tool = handle and handle.Parent
+                local char = LocalPlayer.Character
+                if char and tool and tool:IsA("Tool") and tool.Parent == char and tool:GetAttribute("ToolType") == "Gun" then
                     local soundClone = self:Clone()
                     soundClone.Parent = Camera
                     soundClone.Playing = true
-                    task.delay(5, function() pcall(function() soundClone:Destroy() end) end)
-                end)
-                -- do not return early — original Play must run
+                    task.delay(5, function()
+                        pcall(function() soundClone:Destroy() end)
+                    end)
+                end
             end
-        end
+        end)
+        return oldNamecall(self, ...)
     end
 
-    -- Silent aim: only rewrite workspace ray methods (never FireServer / remotes)
+    -- Silent aim: workspace ray methods only
     if SilentAimSettings.Enabled and self == workspace and not checkcaller() and not AutoShootRaycastInProgress then
         local methodMatch = SilentAimSettings.SilentAimMethod
         local methodLower = typeof(methodMatch) == "string" and methodMatch:lower() or ""
 
-        if Method == "FindPartOnRayWithIgnoreList" and methodMatch == Method then
-            if ValidateArguments(Args, ExpectedArguments.FindPartOnRayWithIgnoreList) then
+        if Method == "Raycast" and methodMatch == "Raycast" then
+            local origin, direction, params = ...
+            if typeof(origin) == "Vector3" and typeof(direction) == "Vector3" then
                 if CalculateChance(SilentAimSettings.HitChance) == true then
-                    local r = Args[2]
-                    local NewDir = getRedirectedDirection(r.Origin, r.Direction)
-                    if NewDir then
-                        Args[2] = Ray.new(r.Origin, NewDir)
+                    local newDir = getRedirectedDirection(origin, direction)
+                    if newDir then
+                        return oldNamecall(self, origin, newDir, params)
+                    end
+                end
+            end
+        elseif Method == "FindPartOnRayWithIgnoreList" and methodMatch == Method then
+            local ray, ignore, terrain, water = ...
+            if typeof(ray) == "Ray" then
+                if CalculateChance(SilentAimSettings.HitChance) == true then
+                    local newDir = getRedirectedDirection(ray.Origin, ray.Direction)
+                    if newDir then
+                        return oldNamecall(self, Ray.new(ray.Origin, newDir), ignore, terrain, water)
                     end
                 end
             end
         elseif Method == "FindPartOnRayWithWhitelist" and methodMatch == Method then
-            if ValidateArguments(Args, ExpectedArguments.FindPartOnRayWithWhitelist) then
+            local ray, whitelist, water = ...
+            if typeof(ray) == "Ray" then
                 if CalculateChance(SilentAimSettings.HitChance) == true then
-                    local r = Args[2]
-                    local NewDir = getRedirectedDirection(r.Origin, r.Direction)
-                    if NewDir then
-                        Args[2] = Ray.new(r.Origin, NewDir)
+                    local newDir = getRedirectedDirection(ray.Origin, ray.Direction)
+                    if newDir then
+                        return oldNamecall(self, Ray.new(ray.Origin, newDir), whitelist, water)
                     end
                 end
             end
         elseif (Method == "FindPartOnRay" or Method == "findPartOnRay") and methodLower == Method:lower() then
-            if ValidateArguments(Args, ExpectedArguments.FindPartOnRay) then
+            local ray, ignore, terrain, water = ...
+            if typeof(ray) == "Ray" then
                 if CalculateChance(SilentAimSettings.HitChance) == true then
-                    local r = Args[2]
-                    local NewDir = getRedirectedDirection(r.Origin, r.Direction)
-                    if NewDir then
-                        Args[2] = Ray.new(r.Origin, NewDir)
-                    end
-                end
-            end
-        elseif Method == "Raycast" and methodMatch == Method then
-            if ValidateArguments(Args, ExpectedArguments.Raycast) then
-                if CalculateChance(SilentAimSettings.HitChance) == true then
-                    local o = Args[2]
-                    local d = Args[3]
-                    local NewDir = getRedirectedDirection(o, d)
-                    if NewDir then
-                        Args[3] = NewDir
+                    local newDir = getRedirectedDirection(ray.Origin, ray.Direction)
+                    if newDir then
+                        return oldNamecall(self, Ray.new(ray.Origin, newDir), ignore, terrain, water)
                     end
                 end
             end
         end
     end
-    return oldNamecall(table.unpack(Args, 1, Args.n))
+
+    return oldNamecall(self, ...)
 end))
 
 local oldIndex = nil
