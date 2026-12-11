@@ -273,25 +273,30 @@ local function getMousePosition()
     return GetMouseLocation(UserInputService)
 end
 
+local function getPartVelocity(part)
+    if not part then return Vector3.zero end
+    return part.AssemblyLinearVelocity or part.Velocity or Vector3.zero
+end
+
 local function IsNpcVisible(NpcModel)
     local LocalPlayerCharacter = LocalPlayer.Character
     if not LocalPlayerCharacter or not NpcModel then return false end
 
-    local Root = FindFirstChild(NpcModel, Options.TargetPart.Value)
-        or FindFirstChild(NpcModel, "HumanoidRootPart")
-        or NpcModel.PrimaryPart
-    if not Root then return false end
+    local hrp = NpcModel:FindFirstChild("HumanoidRootPart") or NpcModel.PrimaryPart
+    local head = NpcModel:FindFirstChild("Head")
+    if not hrp then return false end
 
-    local CastPoints = {Root.Position}
+    local CastPoints = {hrp.Position}
+    if head then table.insert(CastPoints, head.Position) end
     local IgnoreList = {LocalPlayerCharacter, NpcModel}
     local ObscuringObjects = #GetPartsObscuringTarget(Camera, CastPoints, IgnoreList)
     return ObscuringObjects == 0
 end
 
--- cache so we never scan descendants every namecall
+-- cache + live add
 local NpcCache = {}
 local lastRefresh = 0
-local REFRESH_INTERVAL = 0.75
+local REFRESH_INTERVAL = 0.4
 
 local function refreshNpcCache()
     table.clear(NpcCache)
@@ -306,6 +311,31 @@ local function refreshNpcCache()
     lastRefresh = tick()
 end
 
+workspace.DescendantAdded:Connect(function(obj)
+    if obj:IsA("Model") and NpcSet[obj.Name] then
+        task.defer(function()
+            local hum = obj:FindFirstChildOfClass("Humanoid") or obj:WaitForChild("Humanoid", 3)
+            if hum and obj.Parent then
+                table.insert(NpcCache, obj)
+            end
+        end)
+    end
+end)
+
+local function getThreatBonus(name)
+    if not name then return 0 end
+    if name:find("Mega") or name:find("King") or name:find("Overlord") or name:find("Leader") or name:find("Dragon") then
+        return -80
+    end
+    if name:find("Tank") or name:find("Enraged") then
+        return -40
+    end
+    if name:find("Explosive") or name:find("Fast") then
+        return -15
+    end
+    return 0
+end
+
 local function getClosestNpc()
     if not Options or not Options.TargetPart or not Options.TargetPart.Value then return end
 
@@ -313,8 +343,11 @@ local function getClosestNpc()
         refreshNpcCache()
     end
 
-    local Closest
-    local DistanceToMouse
+    local bestPart = nil
+    local bestScore = math.huge
+    local mousePos = getMousePosition()
+    local radius = (Options.Radius and Options.Radius.Value) or SilentAimSettings.FOVRadius or 2000
+    local camPos = Camera.CFrame.Position
 
     for _, NpcModel in ipairs(NpcCache) do
         if not NpcModel or not NpcModel.Parent then continue end
@@ -328,10 +361,14 @@ local function getClosestNpc()
         local ScreenPosition, OnScreen = getPositionOnScreen(HumanoidRootPart.Position)
         if not OnScreen then continue end
 
-        local Distance = (getMousePosition() - ScreenPosition).Magnitude
-        local radius = (Options.Radius and Options.Radius.Value) or SilentAimSettings.FOVRadius or 2000
+        local screenDist = (mousePos - ScreenPosition).Magnitude
+        if screenDist > radius then continue end
 
-        if Distance <= (DistanceToMouse or radius) then
+        local worldDist = (camPos - HumanoidRootPart.Position).Magnitude
+        local healthRatio = Humanoid.Health / math.max(Humanoid.MaxHealth, 1)
+        local score = screenDist * 0.85 + worldDist * 0.04 + healthRatio * 12 + getThreatBonus(NpcModel.Name)
+
+        if score < bestScore then
             local targetPart
             if Options.TargetPart.Value == "Random" then
                 local parts = {}
@@ -345,19 +382,197 @@ local function getClosestNpc()
             else
                 targetPart = NpcModel:FindFirstChild(Options.TargetPart.Value) or HumanoidRootPart
             end
-
             if targetPart then
-                Closest = targetPart
-                DistanceToMouse = Distance
+                bestPart = targetPart
+                bestScore = score
             end
         end
     end
 
-    return Closest
+    return bestPart
 end
 
 -- force first cache
 refreshNpcCache()
+
+-- ===================== ESP (Drawing) =====================
+local EspDrawings = {} -- [Model] = {Box, Name, HealthBg, HealthFg, Tracer}
+local ESP = {
+    Enabled = false,
+    Boxes = true,
+    Names = true,
+    HealthBars = true,
+    Tracers = false,
+    MaxDistance = 450,
+    BoxColor = Color3.fromRGB(54, 57, 241),
+    NameColor = Color3.fromRGB(255, 255, 255),
+    TracerColor = Color3.fromRGB(54, 57, 241),
+}
+
+local function clearEspFor(model)
+    local d = EspDrawings[model]
+    if not d then return end
+    for _, obj in pairs(d) do
+        if obj and obj.Remove then
+            pcall(function() obj:Remove() end)
+        end
+    end
+    EspDrawings[model] = nil
+end
+
+local function get2DBox(model)
+    local ok, cf, size = pcall(function()
+        return model:GetBoundingBox()
+    end)
+    if not ok or not cf then return nil end
+    local corners = {}
+    local hs = size * 0.5
+    for _, sx in ipairs({-1, 1}) do
+        for _, sy in ipairs({-1, 1}) do
+            for _, sz in ipairs({-1, 1}) do
+                local world = (cf * CFrame.new(hs.X * sx, hs.Y * sy, hs.Z * sz)).Position
+                local sp, on = WorldToViewportPoint(Camera, world)
+                if on and sp.Z > 0 then
+                    table.insert(corners, Vector2.new(sp.X, sp.Y))
+                end
+            end
+        end
+    end
+    if #corners < 2 then return nil end
+    local minX, minY = math.huge, math.huge
+    local maxX, maxY = -math.huge, -math.huge
+    for _, v in ipairs(corners) do
+        minX = math.min(minX, v.X)
+        minY = math.min(minY, v.Y)
+        maxX = math.max(maxX, v.X)
+        maxY = math.max(maxY, v.Y)
+    end
+    return Vector2.new(minX, minY), Vector2.new(maxX - minX, maxY - minY)
+end
+
+local function ensureEsp(model)
+    if EspDrawings[model] then return EspDrawings[model] end
+    local d = {}
+    d.Box = Drawing.new("Square")
+    d.Box.Thickness = 1.5
+    d.Box.Filled = false
+    d.Box.Visible = false
+    d.Box.ZIndex = 50
+    d.Name = Drawing.new("Text")
+    d.Name.Size = 14
+    d.Name.Center = true
+    d.Name.Outline = true
+    d.Name.Visible = false
+    d.Name.ZIndex = 51
+    d.HealthBg = Drawing.new("Square")
+    d.HealthBg.Filled = true
+    d.HealthBg.Thickness = 0
+    d.HealthBg.Color = Color3.fromRGB(0, 0, 0)
+    d.HealthBg.Visible = false
+    d.HealthBg.ZIndex = 49
+    d.HealthFg = Drawing.new("Square")
+    d.HealthFg.Filled = true
+    d.HealthFg.Thickness = 0
+    d.HealthFg.Visible = false
+    d.HealthFg.ZIndex = 50
+    d.Tracer = Drawing.new("Line")
+    d.Tracer.Thickness = 1
+    d.Tracer.Visible = false
+    d.Tracer.ZIndex = 48
+    EspDrawings[model] = d
+    return d
+end
+
+local function updateEsp()
+    if not ESP.Enabled then
+        for model in pairs(EspDrawings) do
+            clearEspFor(model)
+        end
+        return
+    end
+
+    local camPos = Camera.CFrame.Position
+    local mousePos = getMousePosition()
+    local seen = {}
+
+    for _, NpcModel in ipairs(NpcCache) do
+        if not NpcModel or not NpcModel.Parent then continue end
+        local Humanoid = NpcModel:FindFirstChildOfClass("Humanoid")
+        local Root = NpcModel:FindFirstChild("HumanoidRootPart") or NpcModel.PrimaryPart
+        if not Humanoid or not Root or Humanoid.Health <= 0 then
+            clearEspFor(NpcModel)
+            continue
+        end
+
+        local worldDist = (camPos - Root.Position).Magnitude
+        if worldDist > ESP.MaxDistance then
+            clearEspFor(NpcModel)
+            continue
+        end
+
+        local pos, size = get2DBox(NpcModel)
+        if not pos then
+            clearEspFor(NpcModel)
+            continue
+        end
+
+        seen[NpcModel] = true
+        local d = ensureEsp(NpcModel)
+        local healthRatio = math.clamp(Humanoid.Health / math.max(Humanoid.MaxHealth, 1), 0, 1)
+        local col = Color3.fromRGB(255 * (1 - healthRatio), 255 * healthRatio, 40)
+        if NpcModel.Name:find("Tank") or NpcModel.Name:find("Enraged") or NpcModel.Name:find("Mega") then
+            col = Color3.fromRGB(255, 80, 80)
+        end
+
+        if ESP.Boxes then
+            d.Box.Visible = true
+            d.Box.Position = pos
+            d.Box.Size = size
+            d.Box.Color = ESP.BoxColor
+        else
+            d.Box.Visible = false
+        end
+
+        if ESP.Names then
+            d.Name.Visible = true
+            d.Name.Position = Vector2.new(pos.X + size.X / 2, pos.Y - 16)
+            d.Name.Text = string.format("%s [%.0f]", NpcModel.Name, worldDist)
+            d.Name.Color = ESP.NameColor
+        else
+            d.Name.Visible = false
+        end
+
+        if ESP.HealthBars then
+            local barW = 3
+            local barH = size.Y
+            d.HealthBg.Visible = true
+            d.HealthBg.Position = Vector2.new(pos.X - barW - 3, pos.Y)
+            d.HealthBg.Size = Vector2.new(barW, barH)
+            d.HealthFg.Visible = true
+            d.HealthFg.Position = Vector2.new(pos.X - barW - 3, pos.Y + barH * (1 - healthRatio))
+            d.HealthFg.Size = Vector2.new(barW, barH * healthRatio)
+            d.HealthFg.Color = col
+        else
+            d.HealthBg.Visible = false
+            d.HealthFg.Visible = false
+        end
+
+        if ESP.Tracers then
+            d.Tracer.Visible = true
+            d.Tracer.From = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y)
+            d.Tracer.To = Vector2.new(pos.X + size.X / 2, pos.Y + size.Y)
+            d.Tracer.Color = ESP.TracerColor
+        else
+            d.Tracer.Visible = false
+        end
+    end
+
+    for model in pairs(EspDrawings) do
+        if not seen[model] then
+            clearEspFor(model)
+        end
+    end
+end
 
 -- ui — multi-mirror load so a single 404 never kills the script
 local function loadLinoria()
@@ -495,6 +710,42 @@ do
     end)
 end
 
+-- ESP controls
+local EspBOX = GeneralTab:AddLeftTabbox("ESP")
+do
+    local EspTab = EspBOX:AddTab("NPC ESP")
+    EspTab:AddToggle("EspEnabled", {Text = "ESP Enabled", Default = false}):OnChanged(function()
+        ESP.Enabled = Toggles.EspEnabled.Value
+        if not ESP.Enabled then
+            for model in pairs(EspDrawings) do
+                clearEspFor(model)
+            end
+        end
+    end)
+    EspTab:AddToggle("EspBoxes", {Text = "Boxes", Default = true}):OnChanged(function()
+        ESP.Boxes = Toggles.EspBoxes.Value
+    end)
+    EspTab:AddToggle("EspNames", {Text = "Names + Distance", Default = true}):OnChanged(function()
+        ESP.Names = Toggles.EspNames.Value
+    end)
+    EspTab:AddToggle("EspHealth", {Text = "Health Bars", Default = true}):OnChanged(function()
+        ESP.HealthBars = Toggles.EspHealth.Value
+    end)
+    EspTab:AddToggle("EspTracers", {Text = "Tracers", Default = false}):OnChanged(function()
+        ESP.Tracers = Toggles.EspTracers.Value
+    end)
+    EspTab:AddSlider("EspMaxDist", {
+        Text = "Max Distance",
+        Min = 50,
+        Max = 1000,
+        Default = 450,
+        Rounding = 0
+    }):OnChanged(function()
+        ESP.MaxDistance = Options.EspMaxDist.Value
+    end)
+    EspTab:AddLabel("Priority: Mega/King/Overlord > Tank/Enraged > Fast/Explosive")
+end
+
 local CreateConfigurationBOX = GeneralTab:AddRightTabbox("Create Configuration")
 do
     local Main = CreateConfigurationBOX:AddTab("Create Configuration")
@@ -581,6 +832,9 @@ resume(create(function()
         else
             fov_circle.Visible = false
         end
+
+        -- ESP update every frame
+        pcall(updateEsp)
     end)
 end))
 
@@ -649,7 +903,8 @@ oldIndex = hookmetamethod(game, "__index", newcclosure(function(self, Index)
                 return HitPart
             elseif Index == "Hit" or Index == "hit" then
                 if Toggles.Prediction.Value then
-                    return HitPart.CFrame + (HitPart.Velocity * PredictionAmount)
+                    local vel = getPartVelocity(HitPart)
+                    return HitPart.CFrame + (vel * PredictionAmount)
                 else
                     return HitPart.CFrame
                 end
