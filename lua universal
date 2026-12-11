@@ -598,6 +598,12 @@ end
 local Library = loadLinoria()
 Library:SetWatermark("github.com/Averiias | Zombie Attack NPC")
 
+-- modern Linoria forks expose these on Library, not as globals
+local Toggles = Library.Toggles
+local Options = Library.Options
+getgenv().Toggles = Toggles
+getgenv().Options = Options
+
 local Window = Library:CreateWindow({
     Title = "Universal Silent Aim — Zombie Attack (NPC)",
     Center = true,
