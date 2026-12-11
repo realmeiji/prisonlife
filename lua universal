@@ -9,6 +9,11 @@ if not syn or not protectgui then
     getgenv().protectgui = function() end
 end
 
+-- kill previous instance (drawings + connections) so re-execute never leaks
+if getgenv().ZombieSilentAimCleanup then
+    pcall(getgenv().ZombieSilentAimCleanup)
+end
+
 local SilentAimSettings = {
     Enabled = false,
     ClassName = "Universal Silent Aim - Zombie Attack NPC (Averiias base)",
@@ -197,9 +202,9 @@ local ExpectedArguments = {
 }
 
 function CalculateChance(Percentage)
-    Percentage = math.floor(Percentage)
-    local chance = math.floor(Random.new():NextNumber(0, 1) * 100) / 100
-    return chance <= Percentage / 100
+    Percentage = math.floor(Percentage or 100)
+    -- pure math.random — avoids Random:NextNumber issues on some executors
+    return math.random() <= (Percentage / 100)
 end
 
 do
@@ -311,7 +316,7 @@ local function refreshNpcCache()
     lastRefresh = tick()
 end
 
-workspace.DescendantAdded:Connect(function(obj)
+local descendantConn = workspace.DescendantAdded:Connect(function(obj)
     if obj:IsA("Model") and NpcSet[obj.Name] then
         task.defer(function()
             local hum = obj:FindFirstChildOfClass("Humanoid") or obj:WaitForChild("Humanoid", 3)
@@ -814,8 +819,9 @@ do
     end)
 end
 
+local renderConn
 resume(create(function()
-    RenderStepped:Connect(function()
+    renderConn = RenderStepped:Connect(function()
         if Toggles.MousePosition.Value and Toggles.aim_Enabled.Value then
             local HitPart = getClosestNpc()
             if HitPart then
@@ -925,3 +931,26 @@ oldIndex = hookmetamethod(game, "__index", newcclosure(function(self, Index)
     end
     return oldIndex(self, Index)
 end))
+
+-- cleanup for re-execute / no leaks
+getgenv().ZombieSilentAimCleanup = function()
+    if descendantConn then
+        pcall(function() descendantConn:Disconnect() end)
+        descendantConn = nil
+    end
+    if renderConn then
+        pcall(function() renderConn:Disconnect() end)
+        renderConn = nil
+    end
+    for model in pairs(EspDrawings) do
+        clearEspFor(model)
+    end
+    pcall(function()
+        if mouse_box then mouse_box:Remove() end
+    end)
+    pcall(function()
+        if fov_circle then fov_circle:Remove() end
+    end)
+    table.clear(NpcCache)
+    table.clear(EspDrawings)
+end
