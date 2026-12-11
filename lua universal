@@ -359,8 +359,28 @@ end
 -- force first cache
 refreshNpcCache()
 
--- ui
-local Library = loadstring(game:HttpGet("https://raw.githubusercontent.com/violin-suzutsuki/LinoriaLib/main/Library.lua"))()
+-- ui — multi-mirror load so a single 404 never kills the script
+local function loadLinoria()
+    local urls = {
+        "https://raw.githubusercontent.com/mstudio45/LinoriaLib/main/Library.lua",
+        "https://raw.githubusercontent.com/violin-suzutsuki/LinoriaLib/main/Library.lua",
+        "https://raw.githubusercontent.com/pandaeatdonuts-byte/UELinoriaLib/main/Library.lua",
+        "https://raw.githubusercontent.com/mstudio45/LinoriaLib/refs/heads/main/Library.lua",
+    }
+    local lastErr
+    for _, url in ipairs(urls) do
+        local ok, result = pcall(function()
+            return loadstring(game:HttpGet(url))()
+        end)
+        if ok and result then
+            return result
+        end
+        lastErr = result
+    end
+    error("LinoriaLib failed from all mirrors: " .. tostring(lastErr))
+end
+
+local Library = loadLinoria()
 Library:SetWatermark("github.com/Averiias | Zombie Attack NPC")
 
 local Window = Library:CreateWindow({
