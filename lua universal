@@ -62,6 +62,7 @@ local PredictionAmount = 0.165
 
 -- exact names from Zombie Attack
 local NpcSet = {
+    ["Zombie"] = true,
     ["Basic Zombie"] = true,
     ["Fast Zombie"] = true,
     ["Explosive Zombie"] = true,
@@ -303,12 +304,35 @@ local NpcCache = {}
 local lastRefresh = 0
 local REFRESH_INTERVAL = 0.4
 
+local function isNpcCandidate(obj)
+    if not obj or not obj:IsA("Model") then return false end
+    if not obj:FindFirstChildOfClass("Humanoid") then return false end
+    -- exact name whitelist
+    if NpcSet[obj.Name] then return true end
+    -- this game puts every zombie under workspace.enemies — accept those too
+    local p = obj.Parent
+    if p and (p.Name == "enemies" or p.Name == "Enemies" or p.Name == "Zombies" or p.Name == "Mobs") then
+        return true
+    end
+    return false
+end
+
 local function refreshNpcCache()
     table.clear(NpcCache)
-    for _, obj in ipairs(workspace:GetDescendants()) do
-        if obj:IsA("Model") and NpcSet[obj.Name] then
-            local hum = obj:FindFirstChildOfClass("Humanoid")
-            if hum then
+    -- prefer the enemies folder when it exists (Zombie Attack structure)
+    local enemies = workspace:FindFirstChild("enemies") or workspace:FindFirstChild("Enemies")
+    local roots = enemies and {enemies} or {workspace}
+    for _, root in ipairs(roots) do
+        for _, obj in ipairs(root:GetDescendants()) do
+            if isNpcCandidate(obj) then
+                table.insert(NpcCache, obj)
+            end
+        end
+    end
+    -- also full workspace pass in case structure differs
+    if enemies then
+        for _, obj in ipairs(workspace:GetDescendants()) do
+            if isNpcCandidate(obj) then
                 table.insert(NpcCache, obj)
             end
         end
@@ -317,14 +341,17 @@ local function refreshNpcCache()
 end
 
 local descendantConn = workspace.DescendantAdded:Connect(function(obj)
-    if obj:IsA("Model") and NpcSet[obj.Name] then
-        task.defer(function()
-            local hum = obj:FindFirstChildOfClass("Humanoid") or obj:WaitForChild("Humanoid", 3)
-            if hum and obj.Parent then
-                table.insert(NpcCache, obj)
-            end
-        end)
-    end
+    if not obj:IsA("Model") then return end
+    local nameOk = NpcSet[obj.Name]
+    local parent = obj.Parent
+    local folderOk = parent and (parent.Name == "enemies" or parent.Name == "Enemies" or parent.Name == "Zombies" or parent.Name == "Mobs")
+    if not (nameOk or folderOk) then return end
+    task.defer(function()
+        local hum = obj:FindFirstChildOfClass("Humanoid") or obj:WaitForChild("Humanoid", 4)
+        if hum and obj.Parent then
+            table.insert(NpcCache, obj)
+        end
+    end)
 end)
 
 local function getThreatBonus(name)
