@@ -109,9 +109,11 @@ local SilentAimSettings = {
     Enabled = false, TeamCheck = false, VisibleCheck = false,
     TargetPart = "HumanoidRootPart", SilentAimMethod = "Raycast",
     FOVRadius = 130, FOVVisible = false, FOVCenter = false,
+    SilentAimRange = 500, -- world studs; 0 = unlimited
     ShowSilentAimTarget = false, MouseHitPrediction = false, MouseHitPredictionAmount = 0.165,
     HitChance = 100, TargetCop = true, TargetInmate = true, TargetCriminal = true,
     ForcefieldCheck = true, FriendCheck = true, TargetingMode = "Manual",
+    WhitelistNames = {}, -- multi-select player names SA ignores
     ESP_Enabled = false, ESP_Team = false, ESP_Highlight = true, ESP_Name = true,
     ESP_Health = true, ESP_Trace = false, ESP_MaxDistance = 1500,
     ESP_HighlightColor = Color3.fromRGB(255, 182, 193),
@@ -137,9 +139,51 @@ getgenv().SilentAimSettings = SilentAimSettings
 
 local Whitelist = {}
 getgenv().SilentAimWhitelist = Whitelist
-local function isWhitelisted(plr) if not plr then return false end return Whitelist[string.lower(plr.Name)] == true end
-local function addWhitelist(name) if not name or name == "" then return false end Whitelist[string.lower(name)] = true return true end
-local function removeWhitelist(name) if not name then return false end Whitelist[string.lower(name)] = nil return true end
+local function syncWhitelistDict()
+    table.clear(Whitelist)
+    local list = SilentAimSettings.WhitelistNames
+    if typeof(list) ~= "table" then return end
+    for _, name in ipairs(list) do
+        if typeof(name) == "string" and name ~= "" then
+            Whitelist[string.lower(name)] = true
+        end
+    end
+end
+local function isWhitelisted(plr)
+    if not plr then return false end
+    if Whitelist[string.lower(plr.Name)] == true then return true end
+    -- also match DisplayName edge cases
+    local ok, dn = pcall(function() return plr.DisplayName end)
+    if ok and typeof(dn) == "string" and Whitelist[string.lower(dn)] == true then return true end
+    return false
+end
+local function addWhitelist(name)
+    if not name or name == "" then return false end
+    local key = string.lower(name)
+    Whitelist[key] = true
+    if typeof(SilentAimSettings.WhitelistNames) ~= "table" then
+        SilentAimSettings.WhitelistNames = {}
+    end
+    local list = SilentAimSettings.WhitelistNames
+    for _, n in ipairs(list) do
+        if string.lower(n) == key then return true end
+    end
+    table.insert(list, name)
+    return true
+end
+local function removeWhitelist(name)
+    if not name then return false end
+    local key = string.lower(name)
+    Whitelist[key] = nil
+    local list = SilentAimSettings.WhitelistNames
+    if typeof(list) == "table" then
+        for i = #list, 1, -1 do
+            if string.lower(list[i]) == key then table.remove(list, i) end
+        end
+    end
+    return true
+end
+syncWhitelistDict()
 
 local TARGET_LOCK_COLOR = Color3.fromRGB(255, 200, 220)
 local RING_IDLE_COLOR = Color3.fromRGB(255, 255, 255)
@@ -431,6 +475,8 @@ local function getClosestPlayer()
     local shortest = math.huge
     local origin = getAimOrigin()
     local fov = SilentAimSettings.FOVRadius or 2000
+    local maxRange = tonumber(SilentAimSettings.SilentAimRange) or 0
+    local localRoot = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
     for _, Player in next, GetPlayers(Players) do
         if Player == LocalPlayer then continue end
         if isWhitelisted(Player) then continue end
@@ -450,7 +496,10 @@ local function getClosestPlayer()
         local HumanoidRootPart = FindFirstChild(Character, "HumanoidRootPart")
         local Humanoid = FindFirstChild(Character, "Humanoid")
         if not HumanoidRootPart or not Humanoid or Humanoid.Health <= 0 then continue end
-        -- Precision: resolve effective part name (Random rotates on its own timer)
+        -- world range (studs); 0 = unlimited
+        if maxRange > 0 and localRoot then
+            if (HumanoidRootPart.Position - localRoot.Position).Magnitude > maxRange then continue end
+        end
         local partInstance = FindFirstChild(Character, getEffectiveTargetPart()) or HumanoidRootPart
         if not partInstance then continue end
         local ScreenPosition, OnScreen = getPositionOnScreen(partInstance.Position)
@@ -2053,6 +2102,49 @@ local function loadUI()
         Text = "FOV Radius", Default = SilentAimSettings.FOVRadius, Min = 0, Max = 400, Rounding = 0,
         Callback = function(v) SilentAimSettings.FOVRadius = v end,
     })
+    filters:AddSlider("SA_Range", {
+        Text = "Silent Aim Range",
+        Default = tonumber(SilentAimSettings.SilentAimRange) or 500,
+        Min = 0, Max = 3000, Rounding = 0,
+        Callback = function(v) SilentAimSettings.SilentAimRange = v end,
+    })
+    filters:AddLabel("Range 0 = unlimited (studs)")
+
+    -- Whitelist: multi-select like Fast Switch; SA skips these players
+    local wl = Tabs.Main:AddRightGroupbox("Whitelist")
+    if typeof(SilentAimSettings.WhitelistNames) ~= "table" then
+        SilentAimSettings.WhitelistNames = {}
+    end
+    do
+        local items = {}
+        for _, plr in ipairs(Players:GetPlayers()) do
+            if plr ~= LocalPlayer then
+                table.insert(items, plr.Name)
+            end
+        end
+        table.sort(items)
+        if #items == 0 then
+            wl:AddLabel("No other players yet")
+        else
+            -- multi toggles; keep dict in sync for getClosestPlayer
+            wl:AddLabel("— scroll list —")
+            for i, name in ipairs(items) do
+                local idx = "WL_Plr_" .. i
+                local on = false
+                for _, n in ipairs(SilentAimSettings.WhitelistNames) do
+                    if string.lower(n) == string.lower(name) then on = true break end
+                end
+                addToggle(wl, idx, name, on, function(v)
+                    if v then
+                        addWhitelist(name)
+                    else
+                        removeWhitelist(name)
+                    end
+                end)
+            end
+        end
+        wl:AddLabel("Selected players are ignored by SA")
+    end
 
     local fs = Tabs.Main:AddLeftGroupbox("Fast Switch")
     addToggleHK(fs, "FS_On", "Fast Switch", SilentAimSettings.FastSwitchEnabled, function(v)
